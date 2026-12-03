@@ -28,7 +28,8 @@ def _fstring(buf, pos):
 
 def read_utoc(path):
     """Return dict(mount_point, files=[relative paths], chunks=[chunk id (hex) of each file], flags,
-    version, container_id)."""
+    version, container_id, toc_chunks=[every chunk id (hex) in the table of contents, listed in the
+    file index or not; also for an encrypted or unindexed container])."""
     with open(path, 'rb') as f:
         buf = f.read()
     if buf[:16] != TOC_MAGIC:
@@ -54,7 +55,8 @@ def read_utoc(path):
         hash_size = struct.unpack_from('<i', buf, pos)[0]
         pos += 4 + 2 * hash_size + block_count * 20
     out = {'path': path, 'version': version, 'flags': flags, 'container_id': container_id,
-           'mount_point': '', 'files': [], 'chunks': [], 'encrypted': bool(flags & FLAG_ENCRYPTED)}
+           'mount_point': '', 'files': [], 'chunks': [], 'encrypted': bool(flags & FLAG_ENCRYPTED),
+           'toc_chunks': [chunk_ids[i * 12:i * 12 + 12].hex() for i in range(len(chunk_ids) // 12)]}
     if not (flags & FLAG_INDEXED) or dir_index_size == 0 or out['encrypted']:
         return out
     d = buf[pos:pos + dir_index_size]
@@ -111,8 +113,9 @@ def game_path(mount_point, rel):
         return '/Engine/' + '/'.join(parts[2:])
     if 'Plugins' in parts and 'Content' in parts:
         # a guess from the folder: wrong for nested plugin folders (Interchange/Runtime -> /Runtime,
-        # really /Interchange) and renamed ones (ALS-Community-main, really /ALSV4_CPP). Only /Game/
-        # paths matter to the relocator, so it is left as is.
+        # really /Interchange) and renamed ones (ALS-Community-main, really /ALSV4_CPP). The relocator
+        # relocates only /Game/ paths, and its unresolved-imports check never calls a plugin-path name
+        # missing (e33_relocate.classify_unresolved), so it is left as is.
         i = parts.index('Content')
         return '/' + parts[i - 1] + '/' + '/'.join(parts[i + 1:])
     if len(parts) >= 3 and parts[1] == 'Content':

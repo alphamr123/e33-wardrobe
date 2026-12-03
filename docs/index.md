@@ -287,6 +287,7 @@ Where the in-game mod is entered from the game (UE4SS registrations).
 | `E33_CONFIG` | `app/backend/paths.py`, `tests/test_app_backend.py`, `tests/test_relocate_e2e.py`, `tools/e33_relocate.py` |
 | `E33_E2E_BASE` | `tests/run_suites.py`, `tests/test_app_backend.py`, `tests/test_app_ui.py` |
 | `E33_E2E_PAKS` | `tests/run_suites.py`, `tests/test_app_backend.py`, `tests/test_app_ui.py` |
+| `E33_FREEZE_DUMPS` | `tests/test_collect_crash.py` |
 | `E33_LUA_TEMPLATE` | `app/backend/paths.py`, `tests/test_app_backend.py`, `tools/e33_relocate.py` |
 | `E33_OFFLINE` | `app/backend/archives.py`, `tests/test_app_backend.py`, `tests/test_app_ui.py` |
 | `E33_PREVIEW_GLOBAL` | `tests/run_suites.py` |
@@ -345,3 +346,48 @@ Where the in-game mod is entered from the game (UE4SS registrations).
 | ue4ss | `E33Wardrobe[\\/\'"\]]` | handled by _ue_lua |
 | any | `nothing on screen changed: made for (?P<made>[^;]+); (?P<char>\S+) wears (?P<worn>[^.;]+)` | The picked outfit is made for {made} |
 | any | `nothing on screen changed: (?P<why>.+)` | Nothing on screen changed |
+
+### Other lines the monitor reads
+
+These raise no problem, but the Game log is built from them: the session start, the menu's version, passes and the on-screen table, what the game was doing when it stalled. Changing their text breaks those views. Found in `Monitor`'s line methods: `_read_live` and `_live_line` read live_log.txt, `_read_ue` and `_ue_line` UE4SS.log, `_mod_msg` the menu's own messages from either, `_pass_line` and `_on_screen_line` the pass and on-screen lines of live_log.txt (and the parts of a pass line).
+
+| Line | Read in |
+|---|---|
+| matches `\s*\{fix:(tex\|mat)\\|([^{}]*)\}\s*$` | `_read_events` via `_fix_tag` |
+| contains `/` | `_read_events` via `_fix_tag` |
+| matches `^\[(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)(?:\.(\d+))?\] ?(.*)$` | `_read_ue` |
+| matches `^(\d\d):(\d\d):(\d\d) #\d+ ?(.*)$` | `_read_live` |
+| matches `^session start (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)` | `_read_live` |
+| starts with `session start ` | `_live_line` |
+| starts with `on screen: ` | `_live_line` |
+| starts with `pass (` | `_live_line` |
+| starts with `re-check after spawn:` | `_live_line` |
+| starts with `slot ` | `_live_line` |
+| matches `^slot \d+ (?P<label>.+) \[(?P<chars>[^\]]*)\] \d+ variant\(s\), selected: ` | `_live_line` |
+| starts with `map loaded: ` | `_live_line` |
+| starts with `recording switched off` | `_live_line` |
+| starts with `change ` | `_live_line` |
+| starts with `loading ` | `_live_line` |
+| starts with `loaded (` | `_live_line` |
+| starts with `mesh set` | `_live_line` |
+| starts with `log: ` | `_live_line` |
+| contains `E33Wardrobe` | `_ue_line` |
+| contains `[E33Wardrobe] ` | `_ue_line` |
+| contains `Mod 'E33Wardrobe' has enabled.txt` | `_ue_line` |
+| contains `Starting Lua mod 'E33Wardrobe'` | `_ue_line` |
+| contains `Mod 'E33Wardrobe' disabled in mods.txt` | `_ue_line` |
+| starts with `Starting Lua mod` | `_ue_line` |
+| starts with `Mod '` | `_ue_line` |
+| starts with `Starting mods` | `_ue_line` |
+| starts with `UE4SS - ` | `_ue_line` |
+| matches `UE4SS - (v\S+.*?Git SHA #\w+)` | `_ue_line` |
+| matches `lua_pcall returned\|LUA_ERR\|luaL_loadfile\|\[Lua::\|stack traceback` | `_ue_line` |
+| starts with `menu closed` | `_mod_msg` |
+| matches `^(\S+) ready \(` | `_mod_msg` |
+| matches `^pass \((?P<reasons>.*)\): (?P<n>\d+) change\(s\)` | `_pass_line` |
+| matches `^(?:Auto )?Wear (on\|off): (.+)$` | `_pass_line` |
+| matches `^(.+?) = (.+)$` | `_pass_line` |
+| matches `^re-check after spawn: (?P<n>\d+) change\(s\)` | `_pass_line` |
+| matches `^on screen: (?P<slot>.+?) = (?P<variant>.+): (?P<shown>\d+)/(?P<total>\d+) asset\(s\)(?P<rest>.*)$` | `_on_screen_line` |
+| contains `; worn (Wear)` | `_on_screen_line` |
+| matches `(?i)lua_pcall\|LUA_ERR\|luaL_\|stack traceback\|attempt to \|\.lua:\d+:\|\berror\b\|exception` | `_ue_lua` |

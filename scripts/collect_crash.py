@@ -12,9 +12,12 @@ old one becomes live_log_previous.txt, which is collected too). What it does:
   * copies UE4SS.log, the mod's live_log.txt / live_log_previous.txt / settings.txt /
     selection.txt / report.txt / dump.txt, and ReShade.log / ClairObscurFix.log from Win64;
   * runs scripts/analyze_dump.py on the dump (UE4SS frames named with UE4SS.pdb) into analysis.txt,
-    and prints the exception and the stall the mod's log ends in: the WATCHDOG line and the mod's last
-    steps after it (or the log's last lines when it doesn't end in a stall).
-Default --out: handoff/reports in this repository (git-ignored, never pushed).
+    with Windows user names in paths replaced by <user> as in report.txt, and prints the exception
+    (or how a failed analysis ended) and the stall the mod's log ends in: the WATCHDOG line and the
+    mod's last steps after it (or the log's last lines when it doesn't end in a stall).
+Default --out: handoff/reports in this repository (git-ignored, never pushed). The folder is named
+after the crash time in the dump's name, so running again while a full dump is still written
+reuses it.
 """
 import glob
 import os
@@ -52,6 +55,34 @@ def newest_dump(win64):
 # lines only the mod's game-thread loop writes: one after a WATCHDOG line means the game went on
 _LOOP = re.compile(r'^\S+ #\d+ (WATCHDOG: the game thread ran again|hitch: |stats \(|pass \(|key )')
 _SINCE = re.compile(r'\(since ([^)]*)\)')
+
+# analysis.txt is shared like report.txt, so it gets main.lua's rule: Windows user names become <user>.
+# A crashed analysis writes a traceback whose paths run through the user's folder (book ch 20, 21:51).
+_NOT_A_USER = {'game', 'content', 'script', 'engine', 'mods', 'paks', 'sandfall', 'binaries', 'win64', 'ue4ss'}
+_AFTER_USERS = re.compile(r'(users[\\/]+)[^\\/\r\n"\']+', re.I)
+
+
+def redact(text, user=None):
+    """The user name where it is a whole folder name, then whatever follows Users\\ (also Users\\\\ as
+    a Python repr prints it, and Users/), become <user>. Case-insensitive, as Windows paths are."""
+    user = os.environ.get('USERNAME', '') if user is None else user
+    if len(user) >= 2 and user.lower() not in _NOT_A_USER:
+        text = re.sub(r'([\\/])' + re.escape(user) + r'(?=[\\/])', r'\1<user>', text, flags=re.I)
+    return _AFTER_USERS.sub(r'\1<user>', text)
+
+
+# UE4SS names a dump after the crash (crash_2026_10_17_16_09_37.6900913.dmp). The file's own time moves
+# while a full dump is written: on PC 17 Oct a rerun made a 16:15 folder beside the 16:10 one.
+_CRASH_TIME = re.compile(r'crash_(\d{4})_(\d\d)_(\d\d)_(\d\d)_(\d\d)_\d\d', re.I)
+
+
+def folder_stamp(dmp):
+    """YYYY-MM-DD_HHMM: the crash time in a UE4SS dump's name, else the dump's file time (the engine's
+    UEMinidump.dmp has no time in its name), else now (no dump)."""
+    m = _CRASH_TIME.search(os.path.basename(dmp)) if dmp else None
+    if m:
+        return '{}-{}-{}_{}{}'.format(*m.groups())
+    return time.strftime('%Y-%m-%d_%H%M', time.localtime(os.path.getmtime(dmp) if dmp else time.time()))
 
 
 def end_of_log(lines):
@@ -91,8 +122,7 @@ def main(argv=None):
         print(f'no game folder at {win64} (use --win64 <game>\\Sandfall\\Binaries\\Win64, or set E33_WIN64)')
         return 2
     dmp = newest_dump(win64)
-    stamp = time.strftime('%Y-%m-%d_%H%M', time.localtime(os.path.getmtime(dmp) if dmp else time.time()))
-    out = os.path.join(out_root, stamp + '_crash')
+    out = os.path.join(out_root, folder_stamp(dmp) + '_crash')
     os.makedirs(out, exist_ok=True)
     got, locked = [], False
     if dmp:
@@ -136,10 +166,19 @@ def main(argv=None):
                             '--ue4ss', os.path.join(win64, 'ue4ss')], capture_output=True, text=True,
                            encoding='utf-8', errors='replace')
         with open(os.path.join(out, 'analysis.txt'), 'w', encoding='utf-8') as f:
-            f.write(p.stdout + p.stderr)
-        # analyze_dump labels the game thread "GameThread (thread 0, ...)" (book ch 20: "game thread" matched nothing)
-        print('\n' + '\n'.join(x for x in p.stdout.splitlines() if 'ACCESS_VIOLATION' in x or 'exception' in x.lower()
-                               or x.startswith(('GameThread', 'game thread')))[:2000])
+            f.write(redact(p.stdout + p.stderr))
+        # analyze_dump labels the game thread "GameThread (thread 0, ...)"
+        # (book ch 20: "game thread" matched nothing)
+        summary = '\n'.join(x for x in p.stdout.splitlines() if 'ACCESS_VIOLATION' in x
+                            or 'exception' in x.lower()
+                            or x.startswith(('GameThread', 'game thread')))[:2000]
+        if p.returncode:
+            # a crashed analysis printed none of those lines: show how it ended
+            tail = (p.stdout + p.stderr).splitlines()[-6:]
+            summary += (('\n' if summary else '')
+                        + f'the analysis failed (exit {p.returncode}); the end of analysis.txt:\n  '
+                        + '\n  '.join(tail))
+        print('\n' + redact(summary))
     live = os.path.join(out, 'live_log.txt')
     if os.path.isfile(live):
         with open(live, encoding='utf-8', errors='replace') as f:

@@ -1,4 +1,5 @@
 """Shared by the E33 Wardrobe tools: version, "is the game running?", console set-up."""
+import hashlib
 import os
 import re
 import shutil
@@ -7,9 +8,44 @@ import sys
 import time
 
 VERSION = '1.4.0'
+# VERSION changes only at a release; fix builds between releases keep it. The code fingerprint tells
+# them apart: a short hash of the tools' sources, printed in the relocator's header and --version.
+FINGERPRINT_FILES = ('e33_relocate.py', 'e33legacy.py', 'e33utoc.py', 'e33common.py', 'e33fixes.py',
+                     'e33tex.py', 'e33rules.py')
 GAME_EXES = ('SandFall-Win64-Shipping.exe', 'SandFall-WinGDK-Shipping.exe')   # Steam, Game Pass
 
 _RUNNING = {'t': 0.0, 'v': False}
+
+
+def code_fingerprint(folder=None, files=FINGERPRINT_FILES):
+    """First 12 hex digits of SHA-256 over the tools' sources: each file's name and its bytes, in this
+    fixed order, with CRLF read as LF (a Windows git checkout and a fix zip of the same files agree).
+    A missing file is hashed as missing, so a partial copy shows."""
+    folder = folder or os.path.dirname(os.path.abspath(__file__))
+    h = hashlib.sha256()
+    for name in files:
+        try:
+            with open(os.path.join(folder, name), 'rb') as f:
+                data = f.read().replace(b'\r\n', b'\n')
+            h.update(f'{name}\0{len(data)}\0'.encode('utf-8') + data)
+        except OSError:
+            h.update(f'{name}\0missing\0'.encode('utf-8'))
+    return h.hexdigest()[:12]
+
+
+def code_id():
+    """'code <fingerprint>' of the running tools. The app (frozen) has no source files: it reads the
+    fingerprint its build stamped in (app/e33wardrobe.spec), else says the code is unknown."""
+    if getattr(sys, 'frozen', False):
+        try:
+            with open(os.path.join(getattr(sys, '_MEIPASS', ''), 'build_fingerprint.txt'), encoding='utf-8') as f:
+                fp = f.read().strip()
+            if re.fullmatch(r'[0-9a-f]{12}', fp):
+                return f'code {fp}'
+        except OSError:
+            pass
+        return 'app build, code unknown'
+    return f'code {code_fingerprint()}'
 
 
 def safe_console():

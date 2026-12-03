@@ -16,7 +16,7 @@ How it works inside: [HOW_IT_WORKS.md](HOW_IT_WORKS.md#relocation).
 - [Options](#options)
 - [Skeletons and physics](#skeletons-and-physics)
 - [When a variant is refused](#when-a-variant-is-refused)
-- [References to assets that exist nowhere](#references-to-assets-that-exist-nowhere)
+- [References retoc couldn't resolve](#references-retoc-couldnt-resolve)
 - [Limits](#limits)
 
 ## Before you run it
@@ -68,8 +68,13 @@ the names it knows. To remove everything, delete `Paks\~mods\_E33Wardrobe\`, and
 | `Paks\~mods\_E33Wardrobe\<Mod>\` | The relocated variant paks, plus `<Mod>_Shared_P` (the mod's own new assets, at paths the game doesn't have). The folder name is the mod's name with spaces and symbols turned into `_`; a short hash is added if the name has other characters (brackets, `&`, non-Latin letters), is very long, or clashes with another mod's folder. |
 | `Paks\~mods\_E33Wardrobe\<Mod>\relocate_log.txt`, `relocate_report.json` | What was done for that mod |
 | `Paks\~mods\_E33Wardrobe\relocate_report.json` | Every mod relocated so far |
-| `Paks\~mods\_E33Wardrobe\relocate_console.txt` | The relocator's console output, appended per run (moved to `relocate_console_old.txt` above 5 MB) |
+| `Paks\~mods\_E33Wardrobe\relocate_console.txt` | The relocator's console output, appended per run (moved to `relocate_console_old.txt` above 5 MB). Each run starts with `===== run <date time>: e33_relocate.py <version> (code <fingerprint>) <arguments>` |
 | `<UE4SS>\Mods\E33Wardrobe\` | The Lua mod itself, `Scripts\variants.lua` (the wardrobe table) and `wardrobe_registry.json` (the record of every relocated mod; delete it to start the wardrobe from scratch) |
+
+The version in that header (and in `--version`) is the last release: fix builds between releases
+print the same number. The code fingerprint after it tells them apart. It is a short hash of the
+tools' sources (`e33common.code_fingerprint`; line endings don't count). The app prints the one it
+was built from, or `(app build, code unknown)` if its build has none.
 
 Your own `config.lua`, settings, presets and picks are never overwritten; the relocator only
 updates `main.lua`, `menu.lua`, `config.example.lua` and `enabled.txt` when they differ.
@@ -107,11 +112,11 @@ longer exist in the mod are removed on a full run.
 | `--keep-work` | Keep the work folder (for debugging) |
 | `--skeletons original\|override\|relocate` | What to do with a mod's copy of a game skeleton (see below). Default `original`. |
 | `--physics mod\|game` | What to do with a mod's copy of a game physics asset (see below). Default `mod`. |
-| `--strict-imports` | Refuse variants that reference assets found in neither the game nor the mod |
+| `--strict-imports` | Refuse variants with references retoc couldn't resolve (see below) |
 
 ## Skeletons and physics
 
-Replacer mods often ship a copy of a game skeleton or physics asset.
+A replacer mod can ship a copy of a game skeleton or physics asset. In the 13 mods of the author's library checked in October 2026, two physics assets were copies at game paths and no skeleton was: every mod mesh uses the game's `SK_UE5_Mannequin`.
 
 - **Skeletons**, by default (`original`), a copy that would replace a game skeleton is dropped and
   the variant uses the game's, so animations keep working. A skeleton at a new path is kept.
@@ -131,23 +136,50 @@ The relocator stops a variant and explains why, instead of producing a broken pa
 - a pak was built for a different Unreal version;
 - its container lists no `/Game` packages, or the real path of a package can't be found;
 - something couldn't be extracted;
-- with `--strict-imports`: it references assets that are neither in the game nor in the mod.
+- with `--strict-imports`: it has references retoc couldn't resolve (to assets in neither the game
+  nor the mod, or to a package that exists but whose name or object didn't match).
 
 If a variant fails on a later run but worked before, its earlier build is kept, so it stays in the
 wardrobe.
 
-## References to assets that exist nowhere
+<a id="references-to-assets-that-exist-nowhere"></a>
 
-Some cooked mods point at an asset that is neither in the game nor in the mod. The game can't find
-it either when the original mod is installed, so the reference is simply empty in game. The
-relocator keeps such variants and prints a note naming the package. `--strict-imports` refuses
-them instead; use it to check whether a pak the mod page asks for is missing.
+## References retoc couldn't resolve
+
+When retoc can't resolve a reference while it converts an option, it writes the placeholder
+`/Engine/UnknownPackage` in its place, and the relocated copy then links to nothing there. One
+placeholder has several causes, so the relocator compares the names each package imports in the mod
+as shipped with what the converted package still imports, and sorts every such reference into one
+of three kinds, each with its own note and count:
+
+- **In neither the game nor the mod**: a real gap. Some cooked mods point at assets that were never
+  cooked. The game can't find them either when the original mod is installed, so the reference is
+  empty in game anyway. Use `--strict-imports` to check whether a pak the mod page asks for is
+  missing.
+- **The package exists** (in the game or the mod), but retoc still couldn't resolve the reference:
+  it rejected the spelling (see the next paragraph), the object isn't in that package, or the
+  package's container was left out of lookups (built for another Unreal version). The relocator
+  doesn't check which, so it doesn't say whether the game would load the original link. Please
+  report these (see [TROUBLESHOOTING.md](TROUBLESHOOTING.md#reporting-a-problem)).
+- **Not checked**: the package's shipped imports couldn't be read (for example with `--from-legacy`),
+  a placeholder matched none of them or more than one kind, or the name is on a plugin path, whose
+  mount the relocator only guesses, so a missing one proves nothing.
+
+Such variants are kept by default; `--strict-imports` refuses a variant with any of them. The run's
+last line counts the variants with each kind, and `relocate_report.json` keeps the split per package
+under `unresolved_kinds`, next to `unresolved` (the number of such references per package).
 
 A reference that differs from one of the mod's own packages only in letter case (a multi-outfit mod's
 Sciel Blueprint asks for `SK_Sciel_Chic_Skin`, the mod's mesh is `SK_Sciel_Chic_skin`) does work in
 game: the game ignores case. retoc doesn't, so before extracting, the relocator respells such
 references like the package's own name (from its header), in a copy of the container in the work
-folder. The run prints `fixed the letter case of N link(s) in <container>: <old> -> <new>`.
+folder; the mod's bundles are repaired the same way. The run prints
+`fixed the letter case of N link(s) in <container>: <old> -> <new>` (`in bundle <file>` for a bundle).
+A name the mod itself spells two ways (two of its containers ship one path with a different letter
+case) is not respelled: one repaired copy of a container serves both its option's conversion and
+the shared pak, where different copies can answer.
+The run names such names once per mod (`note: N package name(s) are spelled two ways ...`), and an
+option that loses a link to one says so in its notes.
 References to game packages are never respelled: mods link to them by the package's own name, and
 the game's file index can spell a folder differently (`Civil/Textures` in the index, `Civil/textures`
 in the package).

@@ -14,7 +14,7 @@ labels: bug
 **Setup**
 
 - E33 Wardrobe version:
-- UE4SS version (the first line of `ue4ss\UE4SS.log`, e.g. 3.0.1-1176):
+- UE4SS version (the Git SHA on the second line of `ue4ss\UE4SS.log`, e.g. `1ba38db4` = 3.0.1-1176):
 - Steam or Game Pass:
 - Mods relocated:
 

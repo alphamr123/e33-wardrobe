@@ -82,9 +82,10 @@ rare, and the verification catches header problems either way.
 Replacer mods often ship a copy of a game skeleton. By default the relocator drops a copy that
 *replaces* a game skeleton, and the variant uses the game's, so animations keep working
 (`--skeletons override` keeps the mod's). Physics assets travel with the variant by default
-(`--physics mod`); `--physics game` drops the mod's copy and uses the game's. A reference to an
-asset that exists in neither the game nor the mod is kept and reported; the game sees it as
-empty, as it does with the original mod installed. `--strict-imports` refuses such variants.
+(`--physics mod`); `--physics game` drops the mod's copy and uses the game's. A reference retoc
+can't resolve is kept and reported, sorted by cause: an asset in neither the game nor the mod (the
+game sees it as empty too, as with the original mod installed), a package that exists but whose
+spelling or object retoc rejected, or not checked. `--strict-imports` refuses such variants.
 A reference that differs from one of the mod's own packages only in letter case is respelled
 before extraction: the game resolves it, retoc wouldn't. References to game packages are left as
 they are.

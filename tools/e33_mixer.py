@@ -122,6 +122,26 @@ def container_id(utoc):
     return None
 
 
+def container_packages(info):
+    """[(package ID (hex) or None, indexed name or None)] for every package in a container (read_utoc),
+    as the game sees them. A package's export-data chunk (chunk type 1) carries its package ID, which
+    the game finds packages by, whether or not the file index lists it: a flat index (no folders) or a
+    partial one still overlaps a properly indexed container. The index gives a name where it has one;
+    a listed file without a chunk (only in test fixtures) is kept by its name."""
+    out, seen = [], set()
+    for rel, ch in zip(info['files'], info['chunks']):
+        g = e33utoc.game_path(info['mount_point'], rel)
+        if g:
+            pid = ch[:16] if len(ch) == 24 and ch[22:] == '01' else None
+            out.append((pid, g))
+            seen.add(pid)
+    for ch in info.get('toc_chunks', []):
+        if len(ch) == 24 and ch[22:] == '01' and ch[:16] not in seen:
+            out.append((ch[:16], None))
+            seen.add(ch[:16])
+    return out
+
+
 # ----------------------------------------------------------------------------- config & discovery
 
 _steam_libraries = e33common.steam_libraries   # shared with the relocator
@@ -244,7 +264,7 @@ class Mixer:
         """Conflicts between enabled mods and hand-installed paks: same asset overridden twice
         (and which one wins in game), duplicate file names, duplicate container IDs."""
         paks_root = lp(self.paks_dir) if self.paks_dir else ''
-        owners = {}                     # package -> [(label, path_from_Paks, mixer_mod or None)]
+        owners = {}                     # package ID (or name) -> [(label, path_from_Paks, mixer_mod or None)]
         utocs = []                      # (label, path, mixer_mod or None)
         for name, res in resolved.items():
             if not self.mod_state(name)['enabled']:
@@ -257,24 +277,37 @@ class Mixer:
             if f.lower().endswith('.utoc'):
                 rel = os.path.relpath(f, paks_root).replace(os.sep, '/') if paks_root else f
                 utocs.append((f'{rel} (installed by hand)', f, rel, None))
-        ids = {}
+        ids, read = {}, []
         for label, path, rel, mod in utocs:
             try:
-                pkgs, _ = e33utoc.packages_in(lp(path))
+                pkgs = container_packages(e33utoc.read_utoc(lp(path)))
             except Exception as e:      # truncated/odd .utoc: warn, don't fail the page
                 if mod:
                     resolved[mod]['messages'].append({'level': 'warn', 'text': f'Could not read {os.path.basename(path)}: {e}'})
                 continue
-            for p in pkgs:
-                owners.setdefault(p, []).append((label, rel, mod))
+            read.append((label, rel, mod, pkgs))
             cid = container_id(path)
             if cid:
                 ids.setdefault(cid, []).append((label, rel, mod))
+        # the name shown for a package ID: a /Game/ path from any container's index, else a flat name
+        shown = {}
+        for _l, _r, _m, pkgs in read:
+            for pid, g in pkgs:
+                if pid and g and (pid not in shown or (g.startswith('/Game/') and not shown[pid].startswith('/Game/'))):
+                    shown[pid] = g
+        for label, rel, mod, pkgs in read:
+            for pid, g in pkgs:
+                key = pid or ('name', g.lower())
+                # a package no pak names: its ID as the tools show it (retoc list: decimal; the chunk
+                # ID holds it little-endian)
+                o = owners.setdefault(key, [shown.get(pid) or g
+                                            or f'package ID {int.from_bytes(bytes.fromhex(pid), "little")}'])
+                o.append((label, rel, mod))
         pair_assets = {}
-        for p, o in owners.items():
+        for p, (name, *o) in owners.items():
             if len(o) > 1 and any(m for _, _, m in o):
                 key = tuple(sorted({(lbl, rel, m) for lbl, rel, m in o}))
-                pair_assets.setdefault(key, []).append(p)
+                pair_assets.setdefault(key, []).append(name)
         for key, assets in pair_assets.items():
             win = winner([(lbl, rel) for lbl, rel, _ in key])
             who = ', '.join(lbl for lbl, _, _ in key)

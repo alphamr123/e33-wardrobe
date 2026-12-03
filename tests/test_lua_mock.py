@@ -408,8 +408,10 @@ def main():
           L.eval('AV') == 0 and L.eval('BODY11._mesh._path').startswith('/Game/Characters/ZWOUTFITA/'),
           (L.eval('AVREPORT()'), L.eval('BODY11._mesh._path')))
 
-    # PC dump: a character's "Face" was a weak/soft reference; UE4SS 1125 reads those as a plain pointer
-    # and crashes. Property types come from the class: only plain object pointers are read by name.
+    # UE4SS 1125 reads weak/soft references as a plain pointer and crashes (UE4SS #1433). An early
+    # PC dump suggested a character's "Face" was one; not confirmed: in the camp's JMAP every "Face"
+    # is an ObjectProperty (book ch 2). So this check builds its own class that lists Face as weak.
+    # Property types come from the class: only plain object pointers are read by name.
     L.execute('''
       local function pr(cls, name) return { GetClass = function() return { GetFName = function() return FName(cls) end } end,
                                            GetFName = function() return FName(name) end } end

@@ -12,6 +12,7 @@ Wardrobe, with sources. The design built on it is described in [HOW_IT_WORKS.md]
 - [Menu design notes](#menu-design-notes)
 - [Prior art](#prior-art)
 - [Roadmap: native wardrobe entries](#roadmap-native-wardrobe-entries)
+- [Dead ends](#dead-ends)
 - [Open questions](#open-questions)
 - [References](#references)
 
@@ -203,6 +204,26 @@ New items in the game's own outfit menu are possible in principle, without overr
 
 Shipping an edited DataTable would conflict with other mods that rewrite it, so rows would be
 added at runtime. This is not built.
+
+## Dead ends
+
+Tried and dropped, so they aren't tried again.
+
+- **Letter-case repair toward the game's file index** (relocator, 16-17 Oct 2026). The first
+  version of the import case repair respelled a mod's links toward the game's file index. The index
+  can spell a folder differently from the game package's own name (`Civil/Textures` in the index,
+  `Civil/textures` in the package; `PhysicsSetup` and `PhysicsSetUp`), and mods import the
+  package's own spelling, which is what retoc compares. An audit on 17 Oct found 9 working links
+  it broke, in 3 of the 13 library mods (Maelle - Claudia Set, 2B Maelle, Lune Outfit Options
+  "843 Clea"); none had been rebuilt with it. The repair now respells only toward names the mod's
+  own packages give themselves (`real_names` in `tools/e33_relocate.py`; see
+  [RELOCATOR.md](RELOCATOR.md#references-to-assets-that-exist-nowhere)).
+- **`b_swap = call`** (fix11 and fix12, seen 15 Oct 2026). The mod let the game dress the character,
+  then called the swap policy's `AssignBodySkin` itself with the variant's Blueprint. The log said
+  `swap took`, but in game bodies were invisible and animations frozen until a restart (the
+  player's report; the live log doesn't show it). The mode was removed: `B.mode` in `main.lua` turns a
+  `call` setting off and logs why. `b_swap = param` (the game's own call gets the variant's
+  Blueprint) replaced it.
 
 ## Open questions
 

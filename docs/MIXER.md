@@ -48,9 +48,11 @@ press **Apply to game**.
 
 ## Conflicts and priority
 
-The Mixer reads each `.utoc`'s file list and warns when paks override the same asset. That covers
-enabled mods and paks you installed by hand anywhere under `Paks`. The warning says **which one
-wins in game**.
+The Mixer reads each `.utoc`'s table of contents and warns when paks override the same asset. Like
+the game, it compares packages by their package ID, so a pak whose file list has no folders, or
+lists only some of its files, is compared too; the warning names the asset by its path where any of
+the paks lists it, otherwise by its file name or package ID. That covers enabled mods and paks you installed by hand anywhere under `Paks`.
+The warning says **which one wins in game**.
 
 Each mod is installed into `~mods\_E33Mixer\<NN> <Mod>\`, where `NN` is its **priority** (0-99,
 default 50). A lower number wins ties. Give a mod a lower number to let it win. The Mixer also warns

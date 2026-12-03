@@ -518,8 +518,9 @@ def main():
               and (('broke' in lv) == (mesh is None)), blines(lv)[-3:])
         shutil.rmtree(tmp, ignore_errors=True)
 
-    # PC 14-15 Oct: the 2 s companion watch ran FindAllOf for every learned class in one frame
-    # (up to 757 ms). Now classes are taken in turn within the 8 ms budget
+    # PC 14-15 Oct: the 2 s companion watch ran FindAllOf for every learned class in one frame. A
+    # 757 ms frame named the watch as its last step, but held a 748 ms map-load pass from the same
+    # tick (book ch 16). Now classes are taken in turn within the 8 ms budget
     tmp, L, G, live = load()
     G.tickGT(80)
     L.execute('''

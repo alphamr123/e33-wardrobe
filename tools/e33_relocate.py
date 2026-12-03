@@ -205,7 +205,7 @@ class ConsoleTee:
         except OSError:
             return
         self.f.write(f'\n===== run {time.strftime("%Y-%m-%d %H:%M:%S")}: e33_relocate.py {e33common.VERSION} '
-                     + ' '.join(f'"{x}"' if ' ' in x else x for x in argv) + '\n')
+                     f'({e33common.code_id()}) ' + ' '.join(f'"{x}"' if ' ' in x else x for x in argv) + '\n')
         tee = self
 
         class _W:
@@ -559,12 +559,14 @@ def repair_flat(retoc, game_links, utoc, work, log):
 
 
 def case_scan(retoc, utoc, work, log):
-    """(own names, imported names) of the packages in `utoc`, from their zen headers: the name each
-    package gives itself (what retoc compares an import with) and the package names it imports."""
+    """(own names, imported names, imports by package) of the packages in `utoc`, from their zen
+    headers: the name each package gives itself (what retoc compares an import with), the package
+    names they import (all packages together), and {lower-case own name: [the names that package
+    imports]} (for classify_unresolved)."""
     tag = safe_name(os.path.basename(utoc)[:-5]) + '_' + hashlib.sha1(utoc.encode('utf-8')).hexdigest()[:8]
     raw = os.path.join(work, 'caseScan_' + tag)
     shutil.rmtree(raw, ignore_errors=True)
-    own, imported = [], set()
+    own, imported, by_package = [], set(), {}
     try:
         run([retoc, 'unpack-raw', utoc, raw], log)
         chunks = os.path.join(raw, 'chunks')
@@ -574,11 +576,14 @@ def case_scan(retoc, utoc, work, log):
             with open(os.path.join(chunks, cid), 'rb') as f:
                 buf = f.read()
             try:
-                own.append(e33utoc.zen_package_name(buf))
-                imported.update(e33utoc.with_number(b, n) for _o, _s, _w, b, n in e33utoc.zen_imported_packages(buf))
+                name = e33utoc.zen_package_name(buf)
+                names = [e33utoc.with_number(b, n) for _o, _s, _w, b, n in e33utoc.zen_imported_packages(buf)]
             except e33utoc.UtocError:
                 continue
-        return own, imported
+            own.append(name)
+            imported.update(names)
+            by_package.setdefault(name.lower(), []).extend(names)
+        return own, imported, by_package
     finally:
         shutil.rmtree(raw, ignore_errors=True)
 
@@ -601,9 +606,146 @@ def real_names(own_lists):
     return names
 
 
+def spelled_two_ways(own_lists):
+    """{lower-case package name: [its spellings]} for every name the mod's packages spell in more
+    than one way (two containers ship one path with a different letter case). real_names leaves these
+    out, and they stay unrepaired. A container's imports are converted in two places: when its own
+    option is converted (the option's own copy, at priority 999, answers a path it ships) and when
+    build_shared extracts a mod-only package (a tie among the siblings at 500 answers). One repaired
+    copy of a container serves both, and different copies can answer them. In game both spellings
+    resolve, by package ID."""
+    seen = {}
+    for own in own_lists:
+        for p in own:
+            seen.setdefault(p.lower(), set()).add(p)
+    return {low: sorted(sp) for low, sp in seen.items() if len(sp) > 1}
+
+
+def two_way_note(twice):
+    """The console note for spelled_two_ways(...)."""
+    shown = '; '.join(' / '.join(sp) for _low, sp in sorted(twice.items())[:5])
+    more = f' and {len(twice) - 5} more' if len(twice) > 5 else ''
+    return (f'  note: {len(twice)} package name(s) are spelled two ways in this mod ({shown}{more}): links to '
+            'them are not case-repaired: one repaired copy of a container serves both its option\'s conversion '
+            'and the shared pak, where different copies can answer; an option that loses a link to one names it '
+            'in its notes')
+
+
 def needs_case_repair(imported, names):
     """The imports of a container that differ from a real package name only in letter case."""
     return sorted(i for i in imported if names.get(i.lower(), i) != i)
+
+
+def classify_unresolved(count, legacy_imports, zen_imports, known):
+    """How the `count` placeholders (/Engine/UnknownPackage) retoc wrote into one package divide by
+    cause: {'nowhere': n, 'exists': n, 'unchecked': n}.
+
+    retoc writes the same placeholder for a package no container has, a name that differs from the
+    package's own (letter case), and an object the package doesn't have (book ch 7, 13). The names
+    the package imports in its shipped (zen) header (`zen_imports`, None when they couldn't be read)
+    minus the names its converted header still imports (`legacy_imports`) are the links retoc lost.
+    A lost name that is in `known` (lower-case: the game's and the mod's packages) is a package that
+    exists: retoc rejected the spelling or the object isn't in it ('exists'; which one isn't checked,
+    and the game may or may not load it). A lost name in neither is a real gap ('nowhere'): the game
+    can't load it either, but only for a /Game/ or /Engine/ path: the mount of a plugin path in
+    `known` is guessed from its folder (e33utoc.game_path), so a plugin name missing from it proves
+    nothing. Placeholders that match no lost name are 'unchecked', and so are those that can't be
+    matched to one kind: when more names were lost than there are placeholders, only the share that
+    must belong to a kind is counted as that kind."""
+    if zen_imports is None:
+        return {'nowhere': 0, 'exists': 0, 'unchecked': count}
+    lost = lost_imports(legacy_imports, zen_imports)
+    n_exists = sum(1 for x in lost if x in known)
+    n_nowhere = sum(1 for x in lost if x not in known and x.startswith(SURE_ROOTS))
+    n_unsure = len(lost) - n_exists - n_nowhere
+    if len(lost) <= count:
+        nowhere, exists = n_nowhere, n_exists
+    else:                       # some "lost" names weren't lost; which ones can't be told
+        nowhere = max(0, count - n_exists - n_unsure)
+        exists = max(0, count - n_nowhere - n_unsure)
+    return {'nowhere': nowhere, 'exists': exists, 'unchecked': count - nowhere - exists}
+
+
+def lost_imports(legacy_imports, zen_imports):
+    """The (lower-case) package names a package imports in its shipped header but no longer imports
+    after retoc's conversion: the links retoc lost."""
+    return {x.lower() for x in zen_imports} - {x.lower() for x in legacy_imports}
+
+
+SURE_ROOTS = ('/game/', '/engine/')     # the mounts e33utoc.game_path maps for certain (lower-case)
+
+
+def container_key(path):
+    """The key one container's per-package import lists are kept under (_main) and found by
+    (relocate_variant): the same file gives the same key, whatever the case and separators."""
+    return os.path.normcase(os.path.normpath(path))
+
+
+def unresolved_inputs(scans, game_pkgs, index_names):
+    """What classify_unresolved checks against, from _main's case scans ({container: (own names,
+    imported names, imports by package)}): ({container_key: imports by package}, the lower-case
+    names of every package the game has (`game_pkgs`) or the mod has: the scanned own names plus
+    `index_names`, the file indexes of the mod's containers, for a container that couldn't be
+    scanned)."""
+    zen = {container_key(u): s[2] for u, s in scans.items()}
+    known = set(game_pkgs) | {n.lower() for s in scans.values() for n in s[0]} | {n.lower() for n in index_names}
+    return zen, known
+
+
+UNRESOLVED_NOTES = (
+    ('nowhere', 'reference(s) to an asset that is in neither the game nor this mod - left empty, as the game '
+                'does with the original mod'),
+    ('exists', 'reference(s) retoc could not resolve although the package exists (in the game or this mod): it '
+               'rejected the spelling, the object is not in that package, or its container was left out of '
+               'lookups. Left empty in this relocated copy; please report it'),
+    ('unchecked', 'reference(s) retoc could not resolve; whether the package exists was not checked - left empty'),
+)
+
+
+def unresolved_notes(kinds):
+    """One note per kind of unresolved link, from {package: classify_unresolved(...)}."""
+    out = []
+    for key, text in UNRESOLVED_NOTES:
+        hits = {p: k[key] for p, k in sorted(kinds.items()) if k.get(key)}
+        if hits:
+            where = ', '.join(f'{p.rsplit("/", 1)[1]} ({n})' for p, n in hits.items())
+            out.append(f'{where}: {sum(hits.values())} {text} (--strict-imports refuses such variants)')
+    return out
+
+
+def unresolved_counts(kinds):
+    """'1 to assets in neither ...; 2 to packages that exist ...' for the --strict-imports refusal."""
+    total = {key: sum(k.get(key, 0) for k in kinds.values()) for key, _t in UNRESOLVED_NOTES}
+    parts = []
+    if total['nowhere']:
+        parts.append(f"{total['nowhere']} to assets in neither the game nor this mod (is a required pak from the "
+                     'mod page missing from the library?)')
+    if total['exists']:
+        parts.append(f"{total['exists']} to packages that exist but retoc could not resolve (letter case, the "
+                     'object is not in the package, or its container was left out of lookups)')
+    if total['unchecked']:
+        parts.append(f"{total['unchecked']} not checked")
+    return '; '.join(parts)
+
+
+def unresolved_summary(variants):
+    """The run's last line, after 'N/M variants relocated': how many variants have each kind of
+    unresolved link. An entry with 'unresolved' but no split (an earlier run) counts as not checked."""
+    n = {'nowhere': 0, 'exists': 0, 'unchecked': 0}
+    for r in variants.values():
+        if not r.get('unresolved'):
+            continue
+        kinds = r.get('unresolved_kinds')
+        if not kinds:
+            n['unchecked'] += 1
+            continue
+        for key in n:
+            n[key] += any(k.get(key) for k in kinds.values())
+    parts = [f'{c} with references {t}' for c, t in (
+        (n['nowhere'], 'to assets that exist nowhere'),
+        (n['exists'], 'to packages that exist but retoc could not resolve'),
+        (n['unchecked'], 'not checked')) if c]
+    return ('; ' + ', '.join(parts) + ' (see the notes above)') if parts else ''
 
 
 def repair_case(retoc, utoc, names, work, log):
@@ -646,6 +788,49 @@ def repair_case(retoc, utoc, names, work, log):
         return dst, changes
     finally:
         shutil.rmtree(raw, ignore_errors=True)
+
+
+def repair_cases(retoc, containers, scans, names, fixed, work, log, mod_root):
+    """repair_case for every container whose imports differ in case from a real name (`names`):
+    the mod's own containers and its bundles alike (a bundled file can link to a game path the mod
+    overrides with a package spelled another way). A repaired copy goes into `fixed`
+    ({normcase(container): copy}) and is used from then on; the container itself is never changed."""
+    for orig in containers:
+        if orig not in scans or not needs_case_repair(scans[orig][1], names):
+            continue
+        cur = fixed.get(os.path.normcase(orig), orig)
+        try:
+            fx, changed = repair_case(retoc, cur, names, work, log)
+        except Exception as e:
+            fx, changed = cur, []
+            print(f'  note: could not fix the links in {os.path.basename(orig)}: {e}')
+        if changed:
+            fixed[os.path.normcase(orig)] = fx
+            inside = os.path.normcase(os.path.abspath(orig)).startswith(
+                os.path.normcase(os.path.abspath(mod_root)).rstrip('\\/') + os.sep)
+            where = os.path.relpath(orig, mod_root) if inside else 'bundle ' + os.path.basename(orig)
+            print(f'  fixed the letter case of {len(changed)} link(s) in {where}: '
+                  + ', '.join(f'{a} -> {b}' for a, b in changed[:2])
+                  + (' ...' if len(changed) > 2 else ''))
+
+
+def sibling_containers(mod_utocs, bundles, fixed):
+    """The containers that join the composite as siblings: the mod's own (sorted) and its bundles,
+    each as its repaired copy when there is one."""
+    cur = lambda u: fixed.get(os.path.normcase(u), u)  # noqa: E731
+    return sorted(cur(u) for u in mod_utocs) + [cur(b) for b in bundles]
+
+
+def index_names_of(containers, read=None):
+    """The /Game packages the file indexes of `containers` list (for unresolved_inputs: names the
+    mod has even where a container couldn't be scanned). An unreadable container is skipped."""
+    out = []
+    for u in containers:
+        try:
+            out += (read or index_entries)(u)[0]
+        except Exception:
+            pass
+    return out
 
 
 def keep_only(root, keep):
@@ -793,7 +978,7 @@ def relocate_variant(retoc, game_links, mod_root, rel, work, out_dir, variant_id
     packages = sorted(set(packages))
 
     # Inspect what was extracted.
-    classes, unresolved = {}, {}
+    classes, unresolved, legacy_imports = {}, {}, {}
     swatch_cands, tex_pkgs = [], {}
     for p in packages:
         ua = os.path.join(legacy, *e33legacy.package_to_rel(p).split('/')) + '.uasset'
@@ -804,6 +989,7 @@ def relocate_variant(retoc, game_links, mod_root, rel, work, out_dir, variant_id
             n = sum(1 for x in info['imported_packages'] if x.startswith('/Engine/UnknownPackage'))
             if n:
                 unresolved[p] = n
+                legacy_imports[p] = info['imported_packages']
             if (info['main_class'] or '').startswith('Texture2D'):
                 tex_pkgs[ua[:-7]] = p
                 texture_info(ua[:-7], classes[p], swatch_cands)
@@ -814,19 +1000,40 @@ def relocate_variant(retoc, game_links, mod_root, rel, work, out_dir, variant_id
     missing = [p for p, c in classes.items() if c.get('error')]
     if missing:
         return None, f'{len(missing)} package(s) could not be extracted, e.g. {missing[0]}: {classes[missing[0]]["error"]}'
+    unresolved_kinds = {}
     if unresolved:
-        where = ', '.join(f'{p.rsplit("/", 1)[1]} ({n})' for p, n in sorted(unresolved.items()))
+        # retoc writes one placeholder for several causes (classify_unresolved): a package no container
+        # has (empty in game too: cooked mods often carry references to assets never cooked), a name
+        # that differs in letter case from the package that answers (repair_case fixes the mod's own;
+        # a game header's, a name the mod spells two ways, a container that couldn't be scanned or
+        # a bundle's links are left), and an object the package doesn't have. Say which, and only
+        # what was checked: the names the package imports in its shipped header, from case_scan.
+        zen_by_pkg = {}
+        for u in utocs:
+            for own, imps in (ctx.get('zen_imports') or {}).get(container_key(os.path.join(src_dir, u)), {}).items():
+                zen_by_pkg.setdefault(own, []).extend(imps)
+        unresolved_kinds = {p: classify_unresolved(n, legacy_imports.get(p, []), zen_by_pkg.get(p.lower()),
+                                                   ctx.get('known') or set())
+                            for p, n in unresolved.items()}
+        twice = ctx.get('twice') or {}
+        two_way_hits = {}
+        for p in sorted(unresolved):
+            hit = sorted(x for x in lost_imports(legacy_imports.get(p, []), zen_by_pkg.get(p.lower()) or [])
+                         if x in twice)
+            if hit:
+                two_way_hits[p] = hit
         if ctx.get('strict_imports'):
-            return None, (f'{sum(unresolved.values())} import(s) could not be resolved in {where}: the variant '
-                          'references assets that are neither in the game nor in this mod - is a required pak '
-                          'from the mod page missing from the library?')
-        # The game resolves imports against the same game + mod data, so it can't find these either
-        # when the original mod is installed: the reference is empty in game too. Cooked mods often
-        # carry such references to assets that were never cooked. (Links that differ from the real
-        # package only in letter case do resolve in game; repair_case fixes them before this.)
-        notes.append(f'{where}: {sum(unresolved.values())} reference(s) to an asset that is in neither the game '
-                     'nor this mod - left empty, as the game does with the original mod '
-                     '(--strict-imports refuses such variants)')
+            where = ', '.join(f'{p.rsplit("/", 1)[1]} ({n})' for p, n in sorted(unresolved.items()))
+            two = sorted({x for hit in two_way_hits.values() for x in hit})
+            return None, (f'{sum(unresolved.values())} import(s) could not be resolved in {where}: '
+                          + unresolved_counts(unresolved_kinds)
+                          + (f'; lost links to names this mod spells two ways, which the relocator doesn\'t '
+                             'case-repair: ' + '; '.join(' / '.join(twice[x]) for x in two) if two else ''))
+        notes += unresolved_notes(unresolved_kinds)
+        for p, hit in two_way_hits.items():
+            notes.append(f'{p.rsplit("/", 1)[1]} ({len(hit)}): {len(hit)} reference(s) to a package this mod spells '
+                         'two ways (' + '; '.join(' / '.join(twice[x]) for x in hit) + '); the relocator doesn\'t '
+                         'case-repair links to such names')
 
     # (--from-legacy testing only) collect mod-only packages for the shared pak
     if from_legacy and ctx.get('shared_dir') is not None:
@@ -878,7 +1085,7 @@ def relocate_variant(retoc, game_links, mod_root, rel, work, out_dir, variant_id
     swatches, swatch_textures = write_swatches(swatch_cands, tex_pkgs, out_dir, stem)
     return {'map': mapping, 'classes': classes, 'rewrites': report['rewrites'],
             'appended_names': report['appended_names'], 'missing': [], 'notes': notes,
-            'unresolved': unresolved, 'output': out_utoc, 'swatches': swatches,
+            'unresolved': unresolved, 'unresolved_kinds': unresolved_kinds, 'output': out_utoc, 'swatches': swatches,
             'swatch_textures': swatch_textures}, None
 
 
@@ -1055,7 +1262,8 @@ def main(argv=None):
 
 def _main(argv, tee):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--version', action='version', version=f'E33 Wardrobe relocator {e33common.VERSION}')
+    ap.add_argument('--version', action='version',
+                    version=f'E33 Wardrobe relocator {e33common.VERSION} ({e33common.code_id()})')
     ap.add_argument('--paks', help='game Sandfall\\Content\\Paks folder (default: the saved setting, or found '
                                    'automatically)')
     ap.add_argument('--library', help='mod library folder, for --mod with just a name (default: Paks_ModLibrary '
@@ -1076,8 +1284,8 @@ def _main(argv, tee):
                     help='mod copies of game PhysicsAssets: relocate with the variant (default) or use the game\'s')
     ap.add_argument('--only', help='regex: only relocate option folders whose path matches')
     ap.add_argument('--strict-imports', action='store_true',
-                    help='refuse variants that reference assets found neither in the game nor in the mod '
-                         '(default: keep them; such references are empty in game with the original mod too)')
+                    help="refuse variants with references retoc couldn't resolve (default: keep them, with a "
+                         'note saying for each whether the package exists in the game or the mod)')
     ap.add_argument('--from-legacy', help=argparse.SUPPRESS)   # testing: use pre-extracted legacy assets
     ap.add_argument('--keep-work', action='store_true',
                     help='keep the work folder for debugging. It holds hard links to the game\'s files: delete it '
@@ -1255,6 +1463,8 @@ def _main(argv, tee):
             siblings = []
             ctx['fixed'] = {}
             ctx['bundles'] = e33fixes.bundle_utocs(lua_dir, mod_name) if lua_dir else []
+            ctx['zen_imports'], ctx['known'] = {}, set()     # for classify_unresolved (none: "not checked")
+            ctx['twice'] = {}                                  # names the mod spells two ways (not repaired)
             if not a.from_legacy:
                 # Repair flat file indexes first (some paks list files without folders).
                 for dp, _ds, fs in os.walk(mod_root):
@@ -1281,23 +1491,16 @@ def _main(argv, tee):
                     except Exception as e:          # keep what we have; such links stay unresolved
                         print(f'  note: could not read the links in {os.path.basename(u)}: {e}')
                 names = real_names(s[0] for s in scans.values())
-                for orig in mod_utocs:
-                    if orig not in scans or not needs_case_repair(scans[orig][1], names):
-                        continue
-                    try:
-                        fx, changed = repair_case(retoc, cur(orig), names, work, log)
-                    except Exception as e:
-                        fx, changed = cur(orig), []
-                        print(f'  note: could not fix the links in {os.path.basename(orig)}: {e}')
-                    if changed:
-                        ctx['fixed'][os.path.normcase(orig)] = fx
-                        print(f'  fixed the letter case of {len(changed)} link(s) in '
-                              f'{os.path.relpath(orig, mod_root)}: '
-                              + ', '.join(f'{a} -> {b}' for a, b in changed[:2])
-                              + (' ...' if len(changed) > 2 else ''))
-                for j, sib in enumerate(sorted(ctx['fixed'].get(os.path.normcase(os.path.join(dp, f)), os.path.join(dp, f))
-                                               for dp, _ds, fs in os.walk(mod_root)
-                                               for f in fs if f.lower().endswith('.utoc')) + ctx['bundles']):
+                ctx['twice'] = spelled_two_ways(s[0] for s in scans.values())
+                if ctx['twice']:
+                    print(two_way_note(ctx['twice']))
+                # what the unresolved-imports notes check against: each package's shipped imports, and
+                # every package the game or the mod has (own names, plus the file indexes in case a
+                # container couldn't be scanned)
+                ctx['zen_imports'], ctx['known'] = unresolved_inputs(
+                    scans, ctx['game_pkgs'], index_names_of([cur(u) for u in mod_utocs + ctx['bundles']]))
+                repair_cases(retoc, mod_utocs + ctx['bundles'], scans, names, ctx['fixed'], work, log, mod_root)
+                for j, sib in enumerate(sibling_containers(mod_utocs, ctx['bundles'], ctx['fixed'])):
                     try:
                         siblings += add_to_composite(sib, game_links, f'zzy_sibling_{j}_500_P', ctx['game_version'])
                     except VersionMismatch as e:
@@ -1457,10 +1660,9 @@ def _main(argv, tee):
     variants = {k: r for k, r in report.items() if not k.endswith('/(shared)')}
     ok = sum(1 for r in variants.values() if 'error' not in r)
     kept = sum(1 for r in variants.values() if r.get('kept_previous'))
-    warned = sum(1 for r in variants.values() if r.get('unresolved'))
     print(f'{ok}/{len(variants)} variants relocated'
           + (f', {kept} failed one(s) kept from the previous run' if kept else '')
-          + (f'; {warned} with references to assets that exist nowhere (see the notes above)' if warned else ''))
+          + unresolved_summary(variants))
     return 0 if ok else 1
 
 

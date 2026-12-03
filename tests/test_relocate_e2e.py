@@ -271,6 +271,11 @@ def main():
           'error' not in r_missing and r_missing.get('unresolved') and any('SM_BlueCube (1)' in n for n in r_missing.get('notes', [])),
           r_missing.get('error') or r_missing.get('notes'))
     check('  the console says so', 'reference(s) to an asset that is in neither the game nor this mod' in log3, log3[-800:])
+    check('  and the link is classified as in neither the game nor the mod, from the shipped imports (C9)',
+          r_missing.get('unresolved_kinds') == {p: {'nowhere': n, 'exists': 0, 'unchecked': 0}
+                                                for p, n in (r_missing.get('unresolved') or {}).items()}
+          and bool(r_missing.get('unresolved')) and 'with references to assets that exist nowhere' in log3,
+          (r_missing.get('unresolved_kinds'), log3[-300:]))
     if r_missing.get('output'):
         comp = os.path.join(tmp, 'comp_missing')
         os.makedirs(comp)
@@ -539,8 +544,86 @@ def main():
     check('case: a link spelled like the game package\'s own name (not its file index) is left as it is and resolves',
           rc_ == 0 and rc == 0 and r6.get('output') and not r6.get('unresolved') and 'letter case' not in log16,
           (o_[-200:], r6.get('unresolved'), [x for x in log16.splitlines() if 'letter case' in x]))
+    # C9: the same game container, and a mod that links to the INDEX spelling (Mtl/Textures) instead of the
+    # package's own (Mtl/textures). The repair never respells toward a game name, so retoc loses the link:
+    # the note must say the package exists, not that it is in neither the game nor the mod.
+    lm7 = os.path.join(tmp, 'leg_gamecase_idx')
+    legacy_copy(lm7, ['/Game/Environment/SM_BlueCube'])
+    L.relocate_tree(lm7, lm7 + '_r', {'/Game/Materials/MI_BlueCube': '/Game/Mtl/Textures/MI_TCube'})
+    pack(lm7 + '_r', os.path.join(lib5, 'GameCaseIdx', 'Opt', 'Mesh_P'), 'Mesh_P')
+    rc, log17 = run(reloc3 + ['--mod', os.path.join(lib5, 'GameCaseIdx')])
+    r7 = json.load(open(os.path.join(out3, 'relocate_report.json'))).get('GameCaseIdx/Opt/Mesh_P', {})
+    check('case: a link spelled like the game\'s file index, not its package, is lost and called "the package exists" (C9)',
+          rc == 0 and r7.get('unresolved') == {'/Game/Environment/SM_BlueCube': 1}
+          and r7.get('unresolved_kinds') == {'/Game/Environment/SM_BlueCube': {'nowhere': 0, 'exists': 1, 'unchecked': 0}}
+          and 'although the package exists' in log17 and 'in neither the game nor this mod' not in log17,
+          (r7.get('unresolved'), r7.get('unresolved_kinds'), log17[-400:]))
     os.remove(os.path.join(game, 'pakchunk77-Windows.utoc'))
     os.remove(os.path.join(game, 'pakchunk77-Windows.ucas'))
+
+    # ---- C10: a bundle is case-repaired too. The mod overrides the game's MI_BlueCube with a package that
+    # calls itself MI_blueCube; a bundled file (from another mod) imports MI_BlueCube, as the game spells it.
+    # In the composite the mod's copy wins that ID, so without the repair retoc writes the placeholder into
+    # the shared pak's copy of the bundled file.
+    lib7 = os.path.join(tmp, 'Lib7')
+    lt = os.path.join(tmp, 'leg_c10_target')
+    legacy_copy(lt, ['/Game/Materials/MI_BlueCube'])
+    L.relocate_tree(lt, lt + '_r', {'/Game/Materials/MI_BlueCube': '/Game/Materials/MI_blueCube'})
+    pack(lt + '_r', os.path.join(lib7, 'CaseTarget', 'Opt', 'Mat_P'), 'Mat_P')
+    ldn = os.path.join(tmp, 'leg_c10_donor')
+    legacy_copy(ldn, ['/Game/Environment/SM_BlueCube'])
+    L.relocate_tree(ldn, ldn + '_r', {'/Game/Environment/SM_BlueCube': '/Game/Environmen2/SM_BlueCube'})
+    pack(ldn + '_r', os.path.join(lib7, 'CaseDonor', 'Opt', 'Mesh_P'), 'Mesh_P')
+    rec7 = e33fixes.make_bundle(game, lua3, 'CaseTarget', os.path.join(lib7, 'CaseDonor'),
+                                ['/Game/Environmen2/SM_BlueCube'], retoc=retoc, from_option='CaseDonor/Opt/Mesh_P')
+    rc, log18 = run(reloc3 + ['--mod', os.path.join(lib7, 'CaseTarget')])
+    sh18 = json.load(open(os.path.join(out3, 'relocate_report.json'))).get('CaseTarget/(shared)', {})
+    check("C10: a bundle's link to a game path the mod overrides in another letter case is repaired",
+          rc == 0 and rec7.get('packages') == ['/Game/Environmen2/SM_BlueCube']
+          and 'fixed the letter case of 1 link(s) in bundle' in log18
+          and '/Game/Materials/MI_BlueCube -> /Game/Materials/MI_blueCube' in log18
+          and '/game/environmen2/sm_bluecube' in sh18.get('packages', []), (log18[-600:], sh18))
+    comp7, leg7 = os.path.join(tmp, 'comp_c10'), os.path.join(tmp, 'leg_c10_out')
+    os.makedirs(comp7)
+    for f in os.listdir(game):
+        if os.path.isfile(os.path.join(game, f)) and f.lower().endswith(('.utoc', '.ucas')):
+            link_or_copy(os.path.join(game, f), os.path.join(comp7, f))
+    for ext in ('.utoc', '.ucas'):              # the shared pak, and the mod's original MI_blueCube, so retoc can resolve the respelled link
+        if sh18.get('output'):
+            link_or_copy(sh18['output'][:-5] + ext, os.path.join(comp7, 'zz_c10_shared_P' + ext))
+        link_or_copy(os.path.join(lib7, 'CaseTarget', 'Opt', 'Mat_P', 'Mat_P' + ext), os.path.join(comp7, 'zz_c10_mat_P' + ext))
+    run([retoc, 'to-legacy', comp7, leg7, '--no-shaders', '--no-script-objects',
+         '--filter', L.package_to_rel('/Game/Environmen2/SM_BlueCube') + '.'])
+    ua7 = os.path.join(leg7, *L.package_to_rel('/Game/Environmen2/SM_BlueCube').split('/')) + '.uasset'
+    imp7 = L.read_package_info(ua7)['imported_packages'] if os.path.isfile(ua7) else []
+    check("  the shared pak's copy of the bundled file links to the mod's MI_blueCube, not to the placeholder",
+          bool(imp7) and '/Game/Materials/MI_blueCube' in imp7 and '/Engine/UnknownPackage' not in imp7, imp7)
+
+    # ---- C11: a name the mod spells two ways. Option A ships MI_TwoCube and a mesh that imports it as
+    # MI_twoCube; option B ships the same path as MI_twoCube. Which spelling is right depends on which copy
+    # answers, so it is not repaired: A's mesh loses the link, and the run and A's notes say why.
+    lib8 = os.path.join(tmp, 'Lib8')
+    l8 = os.path.join(tmp, 'leg_c11')
+    legacy_copy(l8, ['/Game/Materials/MI_BlueCube', '/Game/Environment/SM_BlueCube'])
+    L.relocate_tree(l8, l8 + '_up', {'/Game/Materials/MI_BlueCube': '/Game/Materials/MI_TwoCube'})
+    L.relocate_tree(l8, l8 + '_low', {'/Game/Materials/MI_BlueCube': '/Game/Materials/MI_twoCube'})
+    for opt, parts in (('A_P', (('_up', '/Game/Materials/MI_TwoCube'), ('_low', '/Game/Environment/SM_BlueCube'))),
+                       ('B_P', (('_low', '/Game/Materials/MI_twoCube'),))):
+        src8 = l8 + '_' + opt
+        for tree, pkg in parts:
+            f = L.package_to_rel(pkg)
+            for ext in ('.uasset', '.uexp'):
+                d = os.path.join(src8, *f.split('/')) + ext
+                os.makedirs(os.path.dirname(d), exist_ok=True)
+                shutil.copy(os.path.join(l8 + tree, *f.split('/')) + ext, d)
+        pack(src8, os.path.join(lib8, 'TwoWay', 'Row', opt), opt)
+    rc, log19 = run(reloc3 + ['--mod', os.path.join(lib8, 'TwoWay')])
+    r8 = json.load(open(os.path.join(out3, 'relocate_report.json'))).get('TwoWay/Row/A_P', {})
+    check('C11: a name spelled two ways is reported, in the console and in the notes of the option that lost the link',
+          rc == 0 and 'spelled two ways' in log19 and '/Game/Materials/MI_TwoCube' in log19
+          and 'fixed the letter case' not in log19
+          and r8.get('unresolved') and any('spells two ways' in n for n in r8.get('notes', [])),
+          (r8.get('unresolved'), r8.get('notes'), log19[-600:]))
 
     # ---- names that clean to the same folder or pak (audit 1.3.0): nothing overwrites another's files
     lib4 = os.path.join(tmp, 'Lib4')

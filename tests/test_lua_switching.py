@@ -731,7 +731,9 @@ STALE_SCEN = r"""
 -- PC 17 Oct: Cheekier Chic's swapped Sciel Blueprint brings the outfit's relocated material, whose
 -- textures are mod-only originals from the shared pak (Thank_you_Sciel_*). Unpicked colour variants
 -- own those textures. Every look said "textures back to ...'s own (variant off)" and rebuilt the
--- game's instance, though going back to the parent changed nothing (4-6 times per character).
+-- game's instance, though going back to the parent changed nothing: once per look on each of
+-- three slots (mat0, mat3, mat5) of every swapped Sciel copy, 36 and 18 rebuilds in that night's
+-- two sessions, one slot of one class (its copies counted together) up to 6 times.
 local function live(list)                     -- UE4SS-like TArray of FTextureParameterValue, read live
   return setmetatable({}, { __index = function(_, k)
     if k == "ForEach" then return function(_, fn)
@@ -895,6 +897,71 @@ def stale_checks(check):
     shutil.rmtree(tmp, ignore_errors=True)
 
 
+FLAGS_PROBE = r"""
+-- An object that has exactly one flag bit set, as an object flag or as an internal flag.
+function FLAGOBJ(bit, internal)
+  return setmetatable({}, { __index = function(_, k)
+    if k == "IsValid" then return function() return true end end
+    if k == "HasAnyFlags" then return function(_, m) return not internal and (m & bit) ~= 0 end end
+    if k == "HasAnyInternalFlags" then return function(_, m) return internal and (m & bit) ~= 0 end end
+  end })
+end
+-- Every bit 0..31 of either kind: alive() refuses it exactly when the table lists it, and
+-- TRACE.aliveWhy names it. Returns the mismatches as text.
+function FLAGS_MISMATCH(alive, trace)
+  local bad = {}
+  for _, kind in ipairs({ { "FLAGS", false }, { "IFLAGS", true } }) do
+    local listed = {}
+    for _, f in ipairs(trace[kind[1]]) do listed[f[1]] = f[2] end
+    for b = 0, 31 do
+      local bit = 1 << b
+      local refused = not alive(FLAGOBJ(bit, kind[2]), true)
+      if refused ~= (listed[bit] ~= nil) then
+        bad[#bad + 1] = string.format("%s bit %d (0x%x): %s", kind[1], b, bit,
+          refused and "alive() refuses it, the table doesn't list it" or "listed, alive() lets it pass")
+      elseif listed[bit] and not tostring(trace.aliveWhy(FLAGOBJ(bit, kind[2]))):find(listed[bit], 1, true) then
+        bad[#bad + 1] = string.format("%s bit %d: aliveWhy doesn't name %s", kind[1], b, listed[bit])
+      end
+    end
+  end
+  return table.concat(bad, "; ")
+end
+"""
+
+
+def flags_white_box(check):
+    """TRACE.FLAGS / IFLAGS (the names the log gives) match the masks alive() checks, bit by bit.
+
+    alive() tests two numbers written by hand (0x1B400, 0x0C200000); the tables name the flags for
+    the log. A flag added to one and not the other would make the log name a flag the check ignores,
+    or the reverse (book ch 17, Exercise 1; ledger 17-P7)."""
+    tmp = tempfile.mkdtemp(prefix='e33flags_')
+    mod = os.path.join(tmp, 'E33Wardrobe')
+    scripts = os.path.join(mod, 'Scripts')
+    os.makedirs(scripts)
+    shutil.copy(base.MAIN, scripts)
+    open(os.path.join(scripts, 'menu.lua'), 'w').write('return { init = function(api) API_OUT = api end }\n')
+    open(os.path.join(scripts, 'variants.lua'), 'w').write(MEMO_VARIANTS)
+    open(os.path.join(mod, 'settings.txt'), 'w').write('auto_wear = false\n')
+    L = lua54.LuaRuntime(unpack_returned_tuples=True)
+    L.execute(base.MOCK)
+    L.execute(MEMO_SCEN)
+    L.eval('function(src, name) local f, e = load(src, name); if not f then error(e) end; return f end')(
+        open(base.MAIN, encoding='utf-8').read(), '@' + os.path.join(scripts, 'main.lua'))()
+    G = L.globals()
+    G.settle()
+    L.execute(UPVAL)
+    L.execute(FLAGS_PROBE)
+    L.execute('ALIVE_F = UPVAL("alive"); TRACE_F = UPVAL("TRACE")')
+    found = L.eval('type(ALIVE_F) == "function" and type(TRACE_F) == "table" and #TRACE_F.FLAGS > 0 '
+                   'and #TRACE_F.IFLAGS > 0')
+    check('flags: alive() and TRACE.FLAGS / IFLAGS reached', found is True)
+    bad = L.eval('FLAGS_MISMATCH(ALIVE_F, TRACE_F)') if found else 'not reached'
+    check('  every flag bit, object and internal: alive() refuses it exactly when TRACE.FLAGS / IFLAGS '
+          'list it, and the log names it', bad == '', bad)
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
 def memo_checks():
     fails = 0
 
@@ -918,6 +985,7 @@ def memo_checks():
     check('  no access violations either way', on[4] == 0 and off[4] == 0, (on[4], off[4]))
     memo_white_box(check)
     stale_checks(check)
+    flags_white_box(check)
     return fails
 
 

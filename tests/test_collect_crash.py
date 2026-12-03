@@ -1,13 +1,110 @@
 """scripts/collect_crash.py on a fake game folder: the newest dump is moved, the logs copied, the mod's
-last steps shown (no game, no retoc; the dump reading itself is tested by hand on real dumps)."""
+last steps shown (no game, no retoc; the dump reading itself is tested by hand on real dumps, except a
+tiny made-up dump that checks what reaches analysis.txt)."""
+import importlib.util
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+CONTEXT_SIZE = 0x4D0                                       # x64 CONTEXT; Rip at 0xF8
+
+
+def fake_dump(path, modules=True, threads=None, cpu=False, stamp=0, mods=(), exception=None, memory=()):
+    """A minimal minidump: SystemInfo (x64, Windows build 19045), one thread (tid 1234) whose TEB is not in
+    the dump, and empty module and memory lists. The minidump package then fails to read the process's PEB
+    the way it does on the game's small dumps ("not in process memory space") and logs that with a
+    traceback. modules=False leaves the module list out, and analyze_dump.py then crashes the way it did on
+    the unfinished 21:51 full dump (book ch 20: "'NoneType' object has no attribute 'modules'").
+    threads=[(tid, rip, CPU seconds)] instead gives those threads a context holding only Rip, and cpu=True
+    adds the ThreadInfoList stream with their CPU times, as ProcDump writes it (scripts/dump_threads.py);
+    stamp is the header's time (seconds). mods=[(name, base, size, timestamp, CodeView GUID bytes, age)] fills
+    the module list, each with an RSDS CodeView record; exception=(tid, code, address, [parameters], rip,
+    rsp) adds the Exception stream UE4SS's crash dumps have, with the registers at the fault.
+    memory=[(address, bytes)] fills the memory list (e.g. the code of an ntdll system-call stub)."""
+    types = [7, 3] + ([4] if modules else []) + [5] + ([17] if cpu else []) + ([6] if exception else [])
+    body = bytearray()
+    base = 32 + 12 * len(types)
+
+    def add(data):                                         # a block after the directory: its RVA
+        body.extend(data)
+        return base + len(body) - len(data)
+
+    def context(rip, rsp=0):
+        ctx = bytearray(CONTEXT_SIZE)
+        struct.pack_into('<Q', ctx, 0x98, rsp)
+        struct.pack_into('<Q', ctx, 0xF8, rip)
+        return add(bytes(ctx))
+    csd = add(struct.pack('<I', 0))                        # SystemInfo's CSDVersion string: empty
+    data = {7: struct.pack('<HHHBBIIIIIHH', 9, 6, 0, 8, 1, 10, 0, 19045, 2, csd, 0, 0) + b'\0' * 24}
+    if threads is None:
+        data[3] = struct.pack('<I', 1) + struct.pack('<IIIIQQIIII', 1234, 0, 0, 0, 0x7ff000000000, 0, 0, 0, 0, 0)
+    else:
+        data[3] = struct.pack('<I', len(threads)) + b''.join(
+            struct.pack('<IIIIQQIIII', tid, 1, 0, 0, 0x7ff000000000, 0, 0, 0, CONTEXT_SIZE, context(rip))
+            for tid, rip, _ in threads)
+    entries = b''
+    for name, mbase, size, ts, guid, age in mods:
+        u = name.encode('utf-16-le')
+        nrva = add(struct.pack('<I', len(u)) + u + b'\0\0')
+        cv = b'RSDS' + guid + struct.pack('<I', age) + name.rsplit('.', 1)[0].encode() + b'.pdb\0'
+        cvrva = add(cv)
+        entries += (struct.pack('<QIIII', mbase, size, 0, ts, nrva) + b'\0' * 52
+                    + struct.pack('<IIIIQQ', len(cv), cvrva, 0, 0, 0, 0))
+    data[4] = struct.pack('<I', len(mods)) + entries
+    data[5] = struct.pack('<I', len(memory)) + b''.join(
+        struct.pack('<QII', addr, len(blob), add(blob)) for addr, blob in memory)
+    if cpu:                                                # MINIDUMP_THREAD_INFO: KernelTime 0, UserTime
+        data[17] = struct.pack('<III', 12, 64, len(threads)) + b''.join(
+            struct.pack('<IIIIQQQQQQ', tid, 0, 0, 0, 1, 0, 0, round(s * 1e7), 0, 1) for tid, _, s in threads)
+    if exception:
+        tid, code, addr, params, rip, rsp = exception
+        ctx = context(rip, rsp)
+        data[6] = (struct.pack('<IIIIQQII', tid, 0, code, 0, 0, addr, len(params), 0)
+                   + struct.pack('<15Q', *(list(params) + [0] * (15 - len(params))))
+                   + struct.pack('<II', CONTEXT_SIZE, ctx))
+    dirs = b''
+    for typ in types:
+        dirs += struct.pack('<III', typ, len(data[typ]), add(data[typ]))
+    with open(path, 'wb') as f:
+        f.write(struct.pack('<4sHHIIIIQ', b'MDMP', 0xA793, 0, len(types), 32, 0, stamp, 0) + dirs + bytes(body))
+
+
+def fake_pe(path, timestamp, guid, age, pe32=False):
+    """A file with just enough of a 64-bit PE (pe32=True: 32-bit) for analyze_dump.py's identity check: the
+    header's timestamp and one debug directory entry (type 2, CodeView) pointing at an RSDS record (GUID,
+    age, PDB name). The two optional headers differ in size and in where the data directories start."""
+    pe = bytearray(0x600)
+    pe[0:2] = b'MZ'
+    struct.pack_into('<I', pe, 0x3c, 0x80)
+    size, dirs = (224, 96) if pe32 else (240, 112)
+    struct.pack_into('<4sHHIIIHH', pe, 0x80, b'PE\0\0', 0x14c if pe32 else 0x8664, 1, timestamp, 0, 0, size, 0x22)
+    opt = 0x98
+    struct.pack_into('<H', pe, opt, 0x10b if pe32 else 0x20b)
+    struct.pack_into('<I', pe, opt + dirs - 4, 16)         # NumberOfRvaAndSizes
+    struct.pack_into('<II', pe, opt + dirs + 6 * 8, 0x1000, 28)         # data directory 6: debug
+    struct.pack_into('<8sIIII', pe, opt + size, b'.rdata', 0x200, 0x1000, 0x200, 0x400)
+    cv = b'RSDS' + guid + struct.pack('<I', age) + b'UE4SS.pdb\0'
+    struct.pack_into('<IIHHIIII', pe, 0x400, 0, timestamp, 0, 0, 2, len(cv), 0x1040, 0x440)
+    pe[0x440:0x440 + len(cv)] = cv
+    with open(path, 'wb') as f:
+        f.write(bytes(pe))
+
+
+def mark_of(out, tid):
+    """dump_threads.py's mark on the line of thread tid ('' for none), or None when the thread isn't listed."""
+    import re
+    for x in out.splitlines():
+        m = re.match(r'^(\S+ )?\s*\d+ tid +' + str(tid) + ' ', x)
+        if m:
+            return (m.group(1) or '').strip()
+    return None
 
 
 def main():
@@ -43,6 +140,8 @@ def main():
     check('the newest dump is moved into a dated crash folder, the older one stays',
           p.returncode == 0 and folders and folders[0].endswith('_crash') and 'crash_2026_10_17_14_52_26.5.dmp' in got
           and not os.path.exists(new) and os.path.exists(old), (p.stdout[-300:], p.stderr[-300:], folders, got))
+    check('  the folder is named by the crash time in the dump\'s name, not by the file\'s time',
+          folders == ['2026-10-17_1452_crash'], folders)
     check('  the logs are copied (UE4SS.log, the mod\'s live log and settings, ReShade.log)',
           {'UE4SS.log', 'live_log.txt', 'settings.txt', 'ReShade.log'} <= set(got), got)
     check('  and the stall the log ends in is shown, with the mod\'s last steps after the WATCHDOG line',
@@ -89,11 +188,331 @@ def main():
               p.returncode == 3 and 'Traceback' not in p.stderr and 'still open by the game' in p.stdout
               and 'run this again once the game has closed' in p.stdout and os.path.exists(busy),
               (p.returncode, p.stdout[-300:], p.stderr[-300:]))
+        # PC 17 Oct 16:09: the dump grew for minutes, so its file time moved, and the second run made a
+        # second folder (16:15) beside the first one (16:10). The crash time in its name doesn't move.
+        before = set(os.listdir(out))
+        later = time.time() + 300
+        os.utime(busy, (later, later))
+        p = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'collect_crash.py'), '--win64', win64,
+                            '--out', out, '--no-analyze'], capture_output=True, text=True, encoding='utf-8')
+        made = set(os.listdir(out)) - before
+        one = os.path.join(out, '2026-10-17_1609_crash')
+        check('  run again after the dump grew: the dump joins the first run\'s folder, no second folder',
+              p.returncode == 0 and not made and os.path.isfile(os.path.join(one, os.path.basename(busy)))
+              and os.path.isfile(os.path.join(one, 'UE4SS.log')), (p.returncode, sorted(os.listdir(out)), made))
     else:
         print('SKIP locked dump check: Windows only')
+    # privacy (book ch 20): the minidump package logs a traceback when it can't read a dump's PEB, which
+    # it can't on the game's small dumps. The traceback names the reader's install path, usually under
+    # the user's home folder, and collect_crash wrote it into every analysis.txt.
+    import logging
+    sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+    import analyze_dump as ad
+    quiet = ad._NoPebTraceback()
+    rec = lambda msg: logging.LogRecord('root', logging.ERROR, __file__, 1, msg, None, None)  # noqa: E731
+    check('the dump reader drops only the PEB record, not other errors',
+          not quiet.filter(rec('PEB parsing error!')) and quiet.filter(rec('Memory address 0x10 is not readable')))
+    if importlib.util.find_spec('minidump') is None:
+        print('SKIP dump reading checks: minidump is not installed (pip install minidump)')
+    else:
+        scripts = os.path.join(ROOT, 'scripts')
+        win2 = os.path.join(tmp, 'Win64b')
+        os.makedirs(os.path.join(win2, 'ue4ss'))
+        dmp = os.path.join(win2, 'ue4ss', 'crash_2026_11_02_23_05_43.1.dmp')
+        fake_dump(dmp)
+        p = subprocess.run([sys.executable, os.path.join(scripts, 'analyze_dump.py'), dmp],
+                           capture_output=True, text=True, encoding='utf-8', errors='replace')
+        check('a dump whose PEB the reader can\'t read: analyze_dump.py still reads it',
+              p.returncode == 0 and 'tid 1234' in p.stdout, (p.returncode, p.stdout[-300:], p.stderr[-300:]))
+        check('  and writes no traceback to stderr', 'Traceback' not in p.stderr and 'PEB' not in p.stderr,
+              p.stderr[-400:])
+        out2 = os.path.join(tmp, 'reports2')
+        p = subprocess.run([sys.executable, os.path.join(scripts, 'collect_crash.py'), '--win64', win2, '--out', out2],
+                           capture_output=True, text=True, encoding='utf-8', errors='replace')
+        folders = os.listdir(out2) if os.path.isdir(out2) else []
+        an = os.path.join(out2, folders[0], 'analysis.txt') if folders else ''
+        text = open(an, encoding='utf-8').read() if an and os.path.isfile(an) else ''
+        check('collect_crash: analysis.txt holds the reading, with no traceback and no home folder',
+              'tid 1234' in text and 'Traceback' not in text and os.path.expanduser('~').lower() not in text.lower(),
+              (p.returncode, text[-400:]))
+        code = ('import logging, sys; sys.path.insert(0, sys.argv[1]); import analyze_dump as ad; '
+                'ad.load(sys.argv[2]); logging.error("after the parse"); '
+                'print("filters left:", len(logging.getLogger().filters))')
+        p = subprocess.run([sys.executable, '-c', code, scripts, os.path.join(out2, folders[0], os.path.basename(dmp))
+                            if folders else dmp], capture_output=True, text=True, encoding='utf-8', errors='replace')
+        check('  only during the parse: no filter is left on the root logger, and the next error prints',
+              'filters left: 0' in p.stdout and 'after the parse' in p.stderr and 'PEB' not in p.stderr,
+              (p.stdout[-200:], p.stderr[-400:]))
+        # a real crash of the analysis (the 21:51 dump had no module list): its traceback stays in
+        # analysis.txt, but the paths in it lose the user's folder name
+        win3 = os.path.join(tmp, 'Win64c')
+        os.makedirs(os.path.join(win3, 'ue4ss'))
+        fake_dump(os.path.join(win3, 'ue4ss', 'crash_2026_10_17_21_51_10.1.dmp'), modules=False)
+        out3 = os.path.join(tmp, 'reports3')
+        p = subprocess.run([sys.executable, os.path.join(scripts, 'collect_crash.py'), '--win64', win3, '--out', out3],
+                           capture_output=True, text=True, encoding='utf-8', errors='replace')
+        folders = os.listdir(out3) if os.path.isdir(out3) else []
+        an = os.path.join(out3, folders[0], 'analysis.txt') if folders else ''
+        text = open(an, encoding='utf-8').read() if an and os.path.isfile(an) else ''
+        home = os.path.basename(os.path.expanduser('~'))
+        check('a crashed analysis: analysis.txt keeps the traceback and its error',
+              'Traceback' in text and "has no attribute 'modules'" in text, (p.returncode, text[-400:]))
+        check('  with the user folder name in its paths replaced by <user>',
+              home.lower() not in text.lower() and ('<user>' in text or 'users' not in ROOT.lower()), text[-600:])
+        # the console showed a blank summary when the analysis crashed (it printed only ACCESS_VIOLATION,
+        # "exception" and game-thread lines): the failure has to show there too, masked the same way
+        shown = p.stdout[p.stdout.find('the analysis failed'):] if 'the analysis failed' in p.stdout else ''
+        check('  the console says the analysis failed and shows its error',
+              "has no attribute 'modules'" in shown and 'analysis.txt' in shown, p.stdout[-600:])
+        check('  masked like analysis.txt', home.lower() not in shown.lower()
+              and ('<user>' in shown or 'users' not in ROOT.lower()), shown[-600:])
+    # the masking itself (as main.lua does for report.txt): the Windows user name where it is a whole
+    # folder name, and whatever follows Users\ (also Users\\ as Python prints it in a repr, and Users/)
+    cases = {
+        r'  File "C:\Users\Some.Name\repo\scripts\analyze_dump.py", line 9':
+            r'  File "C:\Users\<user>\repo\scripts\analyze_dump.py", line 9',
+        r"'C:\\Users\\Some.Name\\x.dmp'": r"'C:\\Users\\<user>\\x.dmp'",
+        'C:/Users/Some.Name/x.py': 'C:/Users/<user>/x.py',
+        r'C:\Users\SOMENA~1\AppData\Local\Temp': r'C:\Users\<user>\AppData\Local\Temp',
+        r'D:\Some.Name\Games\x.py and d:\some.name\y': r'D:\<user>\Games\x.py and d:\<user>\y',
+        'Some.Name ran it; 3 users: fine': 'Some.Name ran it; 3 users: fine',
+        r'D:\Projects\Some.Name2\x and D:\Projects\Some.Name.old\x':      # only a whole folder name
+            r'D:\Projects\Some.Name2\x and D:\Projects\Some.Name.old\x',
+    }
+    redact = getattr(cc, 'redact', lambda text, user=None: text)        # (before the fix there was none)
+    got = {k: redact(k, user='Some.Name') for k in cases}
+    check('redact: user folders become <user> in all four spellings, the name alone stays',
+          got == cases, {k: v for k, v in got.items() if v != cases[k]})
+    check('  a user name that is also a game folder name (ue4ss) is not replaced outside Users\\',
+          redact(r'C:\Games\Win64\ue4ss\Mods', user='ue4ss') == r'C:\Games\Win64\ue4ss\Mods')
+    check('  a one-letter user name is not replaced outside Users\\ (it would hit every one-letter folder)',
+          redact(r'C:\a\b\c.py', user='a') == r'C:\a\b\c.py')
+    dump_threads_checks(check, tmp)
+    analyze_dump_checks(check, tmp)
     shutil.rmtree(tmp, ignore_errors=True)
     print(f'\n{fails} failure(s)')
     return 1 if fails else 0
+
+
+def analyze_dump_checks(check, tmp):
+    """scripts/analyze_dump.py (book ch 20, "analyze_dump.py"): it ignored the Exception stream UE4SS's crash
+    dumps have (the faulting thread and its registers), and it accepted a UE4SS.dll by its timestamp alone,
+    where the dump's module record also holds the CodeView GUID and age the PDB must match."""
+    sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+    import analyze_dump as ad
+    script = os.path.join(ROOT, 'scripts', 'analyze_dump.py')
+    d = os.path.join(tmp, 'analyze')
+    guid, other = bytes(range(16)), bytes(range(1, 17))
+    guid_text = '{03020100-0504-0706-0809-0a0b0c0d0e0f}'
+    folders = {}
+    for key, ts, g, age in (('same', 0x6acf3f1e, guid, 22), ('guid', 0x6acf3f1e, other, 22),
+                            ('age', 0x6acf3f1e, guid, 23), ('time', 0x6acf3f1f, guid, 22)):
+        folders[key] = os.path.join(d, key)
+        os.makedirs(folders[key])
+        fake_pe(os.path.join(folders[key], 'UE4SS.dll'), ts, g, age)
+    codeview = getattr(ad, 'dll_codeview', None)           # (before the fix there was none)
+    got = codeview(os.path.join(folders['same'], 'UE4SS.dll')) if codeview else None
+    check('analyze_dump: the CodeView GUID and age of a DLL file are read from its debug directory',
+          got == (guid_text, 22), got)
+    pe32 = os.path.join(d, 'pe32.dll')
+    fake_pe(pe32, 0x6acf3f1e, other, 7, pe32=True)
+    got = codeview(pe32) if codeview else None
+    check('  and from a 32-bit PE, whose data directories start 16 bytes earlier',
+          got == ('{04030201-0605-0807-090a-0b0c0d0e0f10}', 7), got)
+    if importlib.util.find_spec('minidump') is None:
+        print('SKIP analyze_dump dump checks: minidump is not installed (pip install minidump)')
+        return
+    mods = [('C:\\Windows\\System32\\ntdll.dll', 0x7ffa00000000, 0x200000, 1, other, 1),   # not first: the
+            ('C:\\Game\\Win64\\ue4ss\\UE4SS.dll', 0x180000000, 0x100000, 0x6acf3f1e, guid, 22)]   # entry size counts
+    crash = os.path.join(d, 'crash.dmp')
+    fake_dump(crash, threads=[(777, 0x180001000, 0), (778, 0x180002000, 0)], mods=mods,
+              exception=(778, 0xC0000005, 0x180003000, [0, 0x10], 0x180003000, 0x5000))
+    hang = os.path.join(d, 'procdump.dmp')
+    fake_dump(hang, threads=[(777, 0x180001000, 0), (778, 0x180002000, 0)], mods=mods)
+
+    def run(dmp, *more):
+        p = subprocess.run([sys.executable, script, dmp] + list(more), capture_output=True, text=True,
+                           encoding='utf-8', errors='replace')
+        return p.returncode, p.stdout + p.stderr
+    rc, out = run(crash)
+    check('a crash dump with an Exception stream: the faulting thread, the record and where it faulted',
+          rc == 0 and '(thread 1, tid 778): ACCESS_VIOLATION at UE4SS.dll+0x3000 (read of 0x10)' in out
+          and 'the Exception stream' in out, out[-900:])
+    check('  and the registers at the fault from the stream', 'rip UE4SS.dll+0x3000' in out and 'rsp 0x5000' in out,
+          out[-900:])
+    check('  the faulting thread is shown (not "no exception record on any thread")',
+          '--- the exception is on another thread' in out and 'thread (thread 1, tid 778): at' in out
+          and 'no exception record on any thread' not in out, out[-900:])
+    check('  the Windows build is printed with a note that system-call numbers are per build',
+          'Windows build 19045' in out and 'per Windows build' in out, out[-900:])
+    check('  and UE4SS.dll\'s CodeView GUID and age from the dump', f'CodeView {guid_text} age 22' in out, out[-900:])
+    rc, out = run(hang)
+    check('a dump without an Exception stream (ProcDump of a running game): the old scan, and it says why',
+          rc == 0 and 'no Exception stream' in out and 'no exception record on any thread' in out, out[-900:])
+    for key, ok in (('same', True), ('guid', False), ('age', False), ('time', False)):
+        rc, out = run(crash, '--ue4ss', folders[key])
+        refused = 'names would be wrong; not used' in out
+        check(f'--ue4ss with a UE4SS.dll whose {"timestamp, GUID and age all match" if ok else key + " differs"}: '
+              f'{"used" if ok else "refused"}', rc == 0 and refused != ok, out[-900:])
+    # the archived UE4SS crash dumps of book ch 20 (by path; E33_FREEZE_DUMPS lists their folders too)
+    folders = [x for x in os.environ.get('E33_FREEZE_DUMPS', '').split(os.pathsep) if x]
+    found = 0
+    for name, want in (('crash_2026_10_17_14_52_26.5273393.dmp',
+                        ('GameThread (thread 0, tid 9584): ACCESS_VIOLATION at UE4SS.dll+0x3f1981 (read of '
+                         '0x1600000000)', 'CodeView {21ad178d-4639-470e-971e-f115b4924854} age 22')),
+                       ('crash_2026_11_02_23_05_43.8182712.dmp',
+                        ('GameThread (thread 0, tid 13756): ACCESS_VIOLATION at UE4SS.dll+0x3f1981 (read of '
+                         '0x100000001)', 'CodeView {21ad178d-4639-470e-971e-f115b4924854} age 22'))):
+        path = next((os.path.join(f, name) for f in folders if os.path.isfile(os.path.join(f, name))), None)
+        if not path:
+            continue
+        found += 1
+        rc, out = run(path)
+        check(f'archived crash dump {name[6:22]}: the Exception stream\'s record, and UE4SS.dll\'s CodeView',
+              rc == 0 and all(w in out for w in want) and 'the Exception stream' in out, out[:1200])
+    if not found:
+        print('SKIP archived crash dumps: set E33_FREEZE_DUMPS to the folders that hold them')
+
+
+# the archived ProcDump pairs of book ch 20, by the first dump's name: what CPU times showed in each
+FREEZE_PAIRS = {
+    'SandFall-Win64-Shipping.exe_261017_161108.dmp': ('SandFall-Win64-Shipping.exe_261017_161114.dmp', 1,
+                                                       {2756: 'HELD', 4144: 'BUSY'}),
+    'SandFall-Win64-Shipping.exe_261017_215619.dmp': ('SandFall-Win64-Shipping.exe_261017_215627.dmp', 1,
+                                                       {6136: 'HELD', 14592: 'HELD', 16956: 'BUSY'}),
+    'SandFall-Win64-Shipping.exe_261015_015734.dmp': ('SandFall-Win64-Shipping.exe_261015_015741.dmp', 19,
+                                                       {6752: 'SPINNING', 9840: 'BUSY'}),
+    'SandFall-Win64-Shipping.exe_261015_005828.dmp': ('SandFall-Win64-Shipping.exe_261015_005834.dmp', 10,
+                                                       {11964: 'SPINNING'}),
+}
+
+
+def dump_threads_checks(check, tmp):
+    """scripts/dump_threads.py (book ch 20): with two dumps it marked any thread outside a system call at
+    the same address in both as SPINNING. In the 16:11 pair thread 2756 got that mark with no CPU time used
+    between the dumps: the process was held while a crash dump was written. CPU times tell."""
+    sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+    import dump_threads as dt
+    script = os.path.join(ROOT, 'scripts', 'dump_threads.py')
+    # tid -> (index, where, system call, frames, add-ons, CPU seconds or None)
+    a = {1: (0, 'X+0x10', None, [], [], 5.0), 2: (1, 'X+0x20', None, [], [], 1.0),
+         3: (2, 'ntdll.dll+0x14', 52, [], [], 0.0), 4: (3, 'X+0x30', None, [], [], 2.0),
+         5: (4, 'X+0x40', None, [], [], 0.0), 7: (5, 'X+0x60', None, [], [], 5.0),
+         8: (6, 'X+0x70', None, [], [], 0.0)}
+    b = {1: (0, 'X+0x10', None, [], [], 5.0), 2: (1, 'X+0x20', None, [], [], 7.0),
+         3: (2, 'ntdll.dll+0x14', 52, [], [], 6.0), 4: (3, 'X+0x31', None, [], [], 2.0),
+         6: (4, 'X+0x50', None, [], [], 0.0), 7: (5, 'X+0x60', None, [], [], 1.0),
+         8: (6, 'X+0x70', None, [], [], 0.016)}
+    classify = getattr(dt, 'classify', None)               # (before the fix there was none)
+    got = classify(a, b, 6) if classify else None
+    check('dump_threads: same place outside a system call with no CPU used is HELD, not SPINNING; with CPU '
+          'used, SPINNING; CPU used elsewhere (a sleep call too), BUSY',
+          got is not None and got[0] == {1: 'HELD', 2: 'SPINNING', 3: 'BUSY', 4: '', 5: '', 7: 'SPINNING?',
+                                         8: 'BUSY'}
+          and {k: round(v, 3) for k, v in got[1].items()} == {2: 6.0, 3: 6.0, 8: 0.016}, got)
+    check('  one clock tick of CPU (0.016 s) at one place counts as CPU used, but is BUSY, not a busy loop',
+          got is not None and got[0].get(8) == 'BUSY' and 8 in got[1], got)
+    half = {9: (0, 'X+0x90', None, [], [], 0.0), 10: (1, 'X+0xa0', None, [], [], 0.0)}
+    gh = classify(half, {9: half[9][:5] + (4.0,), 10: half[10][:5] + (2.0,)}, 6) if classify else None
+    check('  at one place, SPINNING from half the time between the dumps: 4 s of 6 is, 2 s of 6 is BUSY',
+          gh is not None and gh[0] == {9: 'SPINNING', 10: 'BUSY'}, gh)
+    check('  a thread whose CPU time went down (its id went to a new thread) is not called HELD',
+          got is not None and got[0].get(7) == 'SPINNING?' and 7 not in got[1], got)
+    nocpu = lambda d: {k: v[:5] + (None,) for k, v in d.items()}   # noqa: E731
+    got = classify(nocpu(a), nocpu(b), 6) if classify else None
+    check('  dumps without CPU times: the position rule stays, marked as a guess (SPINNING?)',
+          got is not None and got[0] == {1: 'SPINNING?', 2: 'SPINNING?', 3: '', 4: '', 5: '', 7: 'SPINNING?',
+                                         8: 'SPINNING?'} and got[1] == {}, got)
+    got = classify(a, None) if classify else None
+    check('  one dump: no marks', got is not None and not any(got[0].values()) and got[1] == {}, got)
+    if importlib.util.find_spec('minidump') is None:
+        print('SKIP dump_threads dump checks: minidump is not installed (pip install minidump)')
+        return
+    d = os.path.join(tmp, 'freeze')
+    os.makedirs(d)
+    one = [(10, 0x1000, 0.0), (11, 0x2000, 1.0), (12, 0x3000, 2.0), (13, 0x4000, 0.5), (14, 0x5000, 0.0),
+           (15, 0x6000, 0.0)]
+    two = [(10, 0x1000, 0.0), (11, 0x2000, 7.0), (12, 0x3100, 3.5), (13, 0x4100, 0.5), (15, 0x6000, 0.016)]
+    # only one thread used CPU: in wrt it moved (the dump writer), in spn it spun; in non none did
+    wrt = [(10, 0x1000, 0.0), (11, 0x2000, 1.0), (12, 0x3100, 8.0), (13, 0x4100, 0.5), (15, 0x6000, 0.0)]
+    spn = [(10, 0x1000, 0.0), (11, 0x2000, 7.0), (12, 0x3100, 2.0), (13, 0x4100, 0.5), (15, 0x6000, 0.0)]
+    non = [(10, 0x1000, 0.0), (11, 0x2000, 1.0), (12, 0x3100, 2.0), (13, 0x4100, 0.5), (15, 0x6000, 0.0)]
+    for name, ts, info, stamp in (('a', one, True, 1000), ('b', two, True, 1006), ('w', wrt, True, 1006),
+                                  ('s', spn, True, 1006), ('z', non, True, 1006),
+                                  ('an', one, False, 1000), ('bn', two, False, 1006)):
+        fake_dump(os.path.join(d, name + '.dmp'), threads=ts, cpu=info, stamp=stamp)
+
+    def run(*names):
+        p = subprocess.run([sys.executable, script] + [os.path.join(d, n + '.dmp') for n in names],
+                           capture_output=True, text=True, encoding='utf-8', errors='replace')
+        return p.returncode, p.stdout + p.stderr
+    rc, out = run('a', 'b')
+    marks = {t: mark_of(out, t) for t in (10, 11, 12, 13, 14, 15)}
+    check('two dumps with CPU times: the held thread is HELD, the one at one place using CPU SPINNING, '
+          'the moving one using CPU BUSY, the one at one place using a clock tick BUSY',
+          rc == 0 and marks == {10: 'HELD', 11: 'SPINNING', 12: 'BUSY', 13: '', 14: '', 15: 'BUSY'},
+          (marks, out[-900:]))
+    check('  says which threads used CPU between the dumps (a clock tick too), how much, and how far apart the '
+          'dumps are',
+          '3 of 5 threads' in out and 'cpu +6.000 s' in out and 'cpu +1.500 s' in out and 'cpu +0.016 s' in out
+          and '6 s apart' in out and 'only one thread used CPU' not in out, out[-900:])
+    check('  and the thread only in the first dump', 'only in the first dump: 1' in out, out[-900:])
+    rc, out = run('a', 'w')
+    check('only one thread used CPU: said to be a dump being written',
+          rc == 0 and 'only one thread used CPU (tid 12)' in out and 'dump being written' in out
+          and mark_of(out, 10) == 'HELD' and mark_of(out, 12) == 'BUSY', out[-900:])
+    rc, out = run('a', 's')
+    check('  unless that one thread is SPINNING: then it is named as a busy loop, not a dump being written',
+          rc == 0 and 'only one thread used CPU: tid 11, SPINNING' in out and 'dump being written' not in out,
+          out[-900:])
+    rc, out = run('a', 'z')
+    check('no thread used CPU: the whole process was held, and no one-thread line',
+          rc == 0 and '0 of 5 threads' in out and 'no thread used CPU' in out
+          and 'only one thread used CPU' not in out and mark_of(out, 11) == 'HELD', out[-900:])
+    rc, out = run('an', 'bn')
+    check('two dumps without CPU times: SPINNING? and a note that it is a guess from the position',
+          rc == 0 and mark_of(out, 10) == 'SPINNING?' and mark_of(out, 11) == 'SPINNING?'
+          and 'guess' in out and 'no CPU times' in out, out[-900:])
+    rc, out = run('a')
+    check('one dump: no marks, and it says plainly that spinning is a guess from the stack there',
+          rc == 0 and mark_of(out, 10) == '' and 'one dump: no marks' in out and 'a guess from the stack' in out,
+          out[-900:])
+    # ledger 20-P12: dump_threads.py printed system calls in decimal (sc=52), analyze_dump.py in hex
+    # (system call 0x34), and Ch 20 and the ntdll stubs ("mov eax, 34h") use hex
+    nt = 0x7ffa00000000
+    stub = lambda n: bytes.fromhex('4c8bd1b8') + struct.pack('<I', n) + bytes(0x20)   # noqa: E731
+    sc = os.path.join(d, 'sc.dmp')
+    fake_dump(sc, threads=[(20, nt + 0x1014, 0), (21, nt + 0x2014, 0), (22, 0x5000, 0)],   # 22: outside ntdll
+              mods=[('C:\\Windows\\System32\\ntdll.dll', nt, 0x200000, 1, bytes(16), 1)],
+              memory=[(nt + 0x1000, stub(0x34)), (nt + 0x2000, stub(0x1e6))])
+    rc, out = run('sc')
+    check('system calls in hex, as analyze_dump.py and Ch 20 print them: sc=0x34, sc=0x1e6',
+          rc == 0 and 'tid     20 ntdll.dll+0x1014 sc=0x34 ' in out and 'tid     21 ntdll.dll+0x2014 sc=0x1e6 ' in out
+          and 'sc=52' not in out and 'sc=486' not in out, out[-900:])
+    check('  a thread outside a system call still prints sc=None (not sc=0x0), as the one-dump note says',
+          'tid     22 None+0x5000 sc=None ' in out and 'sc=0x0 ' not in out, out[-900:])
+    p = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'analyze_dump.py'), sc], capture_output=True,
+                       text=True, encoding='utf-8', errors='replace')
+    check('  and analyze_dump.py prints the same number the same way', 'system call 0x34' in p.stdout,
+          (p.stdout + p.stderr)[-600:])
+    # the real pairs (ProcDump -n 2 -s 5 on the game PC), by path; E33_FREEZE_DUMPS lists their folders
+    folders = [x for x in os.environ.get('E33_FREEZE_DUMPS', '').split(os.pathsep) if x]
+    found = 0
+    for first, (second, n_used, want) in FREEZE_PAIRS.items():
+        pair = [next((os.path.join(f, x) for f in folders if os.path.isfile(os.path.join(f, x))), None)
+                for x in (first, second)]
+        if None in pair:
+            continue
+        found += 1
+        p = subprocess.run([sys.executable, script] + pair, capture_output=True, text=True, encoding='utf-8',
+                           errors='replace')
+        out = p.stdout + p.stderr
+        marks = {t: mark_of(out, t) for t in want}
+        check(f'archived pair {first[-17:-4]}: marks {want}, {n_used} thread(s) used CPU',
+              p.returncode == 0 and marks == want and f'{n_used} of ' in out
+              and (('only one thread used CPU' in out) == (n_used == 1)), (marks, out[-700:]))
+    if not found:
+        print('SKIP archived freeze dump pairs: set E33_FREEZE_DUMPS to the folders that hold them')
 
 
 if __name__ == '__main__':

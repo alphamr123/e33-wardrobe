@@ -2,6 +2,89 @@
 
 What changed in each version, newest first.
 
+## Unreleased
+
+Logs and reports:
+- scripts/analyze_dump.py no longer prints the minidump package's "PEB parsing error" traceback (it
+  named the reader's install path, usually in the user's home folder), so collect_crash.py's
+  analysis.txt no longer carries it. A real failure of the analysis is still written out.
+- collect_crash.py writes analysis.txt with Windows user names in paths replaced by <user>, as
+  report.txt does, so a crashed analysis keeps its traceback without the user's folder name.
+- collect_crash.py names the crash folder after the crash time in the dump's name, so running it
+  again while a full dump is still being written reuses that folder instead of making a second one.
+- When the dump analysis itself fails, collect_crash.py says so on the console and shows how it
+  ended (user names masked), instead of an empty summary.
+- scripts/analyze_dump.py reads the Exception stream of a crash dump (the faulting thread, the
+  record and the registers at the fault) and shows that thread without scanning every stack; it
+  accepts a UE4SS.dll for names only when its CodeView GUID and age match the dump as well as its
+  timestamp; and it prints the dump's Windows build, since system-call numbers differ between
+  builds.
+- scripts/dump_threads.py reads each thread's CPU time from both dumps: SPINNING now needs CPU used
+  for at least half the time between them (a thread at the same place with none is HELD, as thread
+  2756 of the 16:11 pair was), BUSY names threads that used CPU elsewhere (the AMD driver thread in
+  a sleep call, 15 Oct), and "only one thread used CPU" is reported as a crash dump being written.
+  Dumps without CPU times get "SPINNING?", and one dump no marks.
+- scripts/dump_threads.py prints system-call numbers in hex (sc=0x34), as analyze_dump.py and the
+  ntdll stubs do; it printed them in decimal (sc=52).
+- docs/index.md's "Log lines the app reads" also lists, under "Other lines the monitor reads", the
+  lines the app reads for the Game log's state (session start, passes, the on-screen table, map
+  loaded, the steps the game was taking, UE4SS's start lines, the Fix-button tag), generated from
+  monitor.py like the Rule lines, including what its line methods read through helper functions.
+
+Relocator:
+- The note about references the converter couldn't resolve no longer says they "exist nowhere"
+  without checking. It now says which ones are in neither the game nor the mod, which point to a
+  package that exists (the converter rejected the spelling, the object isn't in it, or its
+  container was left out), and which couldn't be checked (including names on plugin paths), with a
+  count for each in the run's last line and in the `--strict-imports` refusal. `--strict-imports`
+  and its help text say the same. relocate_report.json keeps the split per package
+  (`unresolved_kinds`).
+- A bundle (files copied from another mod) is now letter-case repaired like the mod's own
+  containers: a bundled file that links to a game file the mod replaces with a package spelled
+  differently no longer loses that link in the shared pak.
+- When a mod spells one of its own file names two ways (in different letter case), the relocator
+  now says so: it doesn't case-repair links to such names (one repaired copy of a container serves
+  both its option and the shared pak, where different copies can answer), and an option that loses
+  such a link names it in its notes, or in its refusal with `--strict-imports`.
+- Each run's header in relocate_console.txt, and `--version`, also name the code that ran: a short
+  fingerprint of the tools' sources (line endings don't count), since fix builds between releases
+  keep the release's number. The app shows the fingerprint it was built from, or says the code is
+  unknown.
+- Tests: a unit check that relocated paths avoid the game's own package paths, and of the
+  game-package list the relocator reads for that; and unit checks, on a small synthetic package,
+  that a relocated file keeps its size, that its header changes only in the relocated paths, and
+  that its export and bulk data come out byte for byte.
+
+Mod Mixer (repository only, not in the release download):
+- The "changed by several paks" warning compares packages by their package ID, as the game does, so
+  a pak whose file list has no folders, lists only some of its files, has none, or spells a path in
+  another letter case is no longer missed. A package no pak names is shown by its package ID as
+  retoc list prints it.
+
+In-game menu:
+- main.lua: the propOf comment no longer gives "class still loading" as the cause of the 17 Oct
+  camp crash; it says the cause is a guess, that no archived log shows its check firing (16
+  sessions ran with it), and that class keys don't show a read. Comment only.
+- main.lua: the threading comment now says its rules come from an audit of UE4SS 1125, and adds what
+  the 1176 source excerpts show (a mutex guards the queues, key binds and Blueprint-function hooks,
+  not queued actions, native hooks or LoopAsync) and what is unchecked there (Lua's global lock).
+  Comment only.
+- main.lua: the comment above meshComponents no longer says no camp visit has crashed since the
+  camp fix (the 2 Nov crash had the same fault, place unknown) or that only outfit actors are read
+  by property (other reads by name remain), no longer says both 17 Oct crashes were reads of Face,
+  and marks how UE4SS's property cache is keyed as part of the guess. Comment only.
+- main.lua, tests/test_lua_switching.py and the 1.3.1 entry below: the colour-variant rebuild fix
+  now says what was counted (three slots per swapped Sciel copy on every look; 36 and 18 rebuilds in
+  two sessions). Comments only.
+- tests: the companion-watch comment no longer blames the watch for a 757 ms frame (that frame held
+  a 748 ms map-load pass), and the weak-reference check no longer says a character's "Face" was one
+  (not confirmed; the camp's JMAP has ObjectProperty). Comments only.
+- main.lua: the comment above PROP_TYPES no longer says a character's "Face" was a weak reference
+  (not confirmed; the camp's JMAP has ObjectProperty) and names 1125 as the build that crashes on
+  them (UE4SS #1433, fixed in 1176). Comment only.
+- tests/test_lua_switching.py: a check that alive()'s flag masks and TRACE.FLAGS / IFLAGS (the
+  names the log gives) agree bit by bit; a flag added to one and not the other now fails the suite.
+
 ## 1.4.0
 
 In short: a skin mod now shows under the outfit worn (the game's or a mod's) instead of replacing
@@ -160,7 +243,7 @@ In-game menu:
 - Outfit actors' parts are read by property first again, so a body part the game names at run
   time keeps its "Body" label and Wear finds it (1.3.1 could miss it).
 
-Logs and reports (found while writing the book, chapters 17 and 19):
+Logs and reports (found while writing the book, chapters 17, 19 and 20):
 - The minute's stats line counts BeginPlay calls in the minute they happened; after a long frame
   they went into the next minute.
 - The watchdog's breadcrumb times were 1 ms early (the last step read "-1 ms").
@@ -171,6 +254,12 @@ Logs and reports (found while writing the book, chapters 17 and 19):
 - An outfit actor at an address a dead one had is recorded as new; the component hook checks the
   objects by the names taken when it fired; the name Fix look sends is kept with the character's
   full name. All three guard against reused addresses (tested in the mock).
+- scripts/collect_crash.py prints the stall the mod's log ends in: its first WATCHDOG line and the
+  mod's last steps after it, or the log's last lines when it doesn't end in a stall. Before, it
+  printed the lines around the last WATCHDOG line wherever it was, so a crash with no watchdog
+  line got an older stall that had gone on, and a long stall got its repeats instead of the steps
+  (three new cases in tests/test_collect_crash.py). Its summary now also shows the game thread's
+  line from analysis.txt, which labels it "GameThread" (no test covers this one).
 
 App and relocator:
 - Tests: the check that a class the mod never dresses is matched only once counted nothing (the
@@ -205,6 +294,8 @@ In-game menu, crashes and freezes:
   Also: nothing is read from an object whose class is loading or being removed, and a map that
   loads within 30 s of the previous one gets 6 s before the mod dresses anyone. Not yet confirmed
   in game.
+  Note added 7 Nov 2026: both crashes came on the session's first camp visit, so the camp
+  Blueprints were not loaded again. The cause is still a guess (book ch 17). A 1.3.1 session crashed the same way on 2 Nov 2026; where in the game is not known (book ch 20).
 - No longer touches a character that the game has already removed (seen a second after a
   battle, as "change None" in the log). Writing to it could corrupt memory.
 - Never calls a method on an object UE4SS returns as "invalid" (a missing owner, parent or
@@ -216,6 +307,9 @@ In-game menu, crashes and freezes:
 - Reads a property by name only when the class says it is a plain object reference (or a name,
   number or yes/no value). A character's "Face" property is a weak reference, which UE4SS reads
   wrongly and crashes on (UE4SS issue #1433).
+  Note added 7 Nov 2026: in the game's class data (JMAP) of the camp, every "Face" is a plain
+  object reference, and the camp crashes ran on 1176, where #1433 is fixed. The weak "Face" was
+  seen in one earlier dump and is not confirmed (book ch 2).
 - Checks more than UE4SS's "valid": an object being destroyed, already garbage or still loading
   is not read or changed. It is looked at again later.
 - Looks at new characters about 1 second after they appear and again 2 seconds later, never on
@@ -243,7 +337,8 @@ In-game menu, outfits:
   previous outfit's was another character's (Sciel's Chic outfit is a Lune mesh, so her lower body
   had Lune's skin tone): of the candidates, the one the mod's textures fit best.
 - Colour-variant mods: textures the parent material shows too are no longer put back on every look
-  (needless material rebuilds, up to 6 per character).
+  (needless material rebuilds: three slots per swapped Sciel copy on every look; corrected 27 Nov
+  2026, was "up to 6 per character", the most rebuilds of one slot of one class in one session).
 - Settings > "Test: game dresses (B)", off by default (experimental, needs UE4SS 1176): the game is
   given the worn variant's own outfit Blueprint when it dresses a character. 2 s after a swap the
   character's body is checked; a body without a mesh stops swaps to that Blueprint for the session.

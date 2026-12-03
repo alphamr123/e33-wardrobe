@@ -183,12 +183,29 @@ end
 
 -- --------------------------------------------------------------------------- threading
 --[[
-Threading rules, from an audit of this UE4SS build's source (RE-UE4SS 527a483b):
+Threading rules, from an audit of UE4SS build 1125's source (RE-UE4SS 527a483b):
   * The game thread runs every hook and queued action of this mod on ONE shared Lua stack, and
     Lua's lock is released during every engine call. Calling ExecuteInGameThread / LoopAsync /
     ExecuteWithDelay from another thread (key binds, async loops) races with it: that is the
     "Ref was not function" in UE4SS.log (UE4SS issues #1180 / #1445). From inside a game-thread
-    callback, queuing is safe in this build.
+    callback, queuing is safe in that build.
+  * Build 1176 (1ba38db4) was not audited the same way. Its LuaMod.cpp, read in excerpts, shows:
+      - hooks and game-thread actions still run on one Lua thread per mod (m_hook_lua);
+      - a recursive mutex (m_thread_actions_mutex) guards the game-thread queues and the calls
+        that queue (ExecuteInGameThread and its delayed forms, LoopInGameThreadWithDelay,
+        RegisterHook);
+      - it is held while key-bind callbacks and hooks on Blueprint functions (script_hook) run:
+        here the key binds and the OnSkinAssignCompleted hook;
+      - it is not held while queued actions (the loop, the start-up hop), hooks on native
+        functions (the CharacterSkinAssignPolicy hooks), or BeginPlay, map-load, game-state and
+        console-command callbacks run, nor around LoopAsync callbacks (the watchdog; the async
+        loop guards only its own queue);
+      - queuing still writes to m_hook_lua's stack (lua_xmove, luaL_ref).
+    So queuing from another thread still looks unsafe on 1176 (a reading, not tested). Key binds'
+    plain Lua (post) runs on another thread while the game thread runs Lua, and the mutex keeps it
+    apart only from Blueprint-function hooks; that is safe only if Lua serializes the two, as the
+    lock above does in 1125. Whether 1176's Lua is built with that lock is not in the excerpts,
+    so on 1176 the rules below rest on that unchecked point.
   * So after start-up nothing is queued from another thread:
       - key binds only append to INBOX (plain Lua, no UE4SS call);
       - one game-thread loop (LoopInGameThreadWithDelay, every TICK_MS) drains INBOX, runs the
@@ -819,20 +836,31 @@ local function cls(path)                       -- engine classes; checked once p
     return CLS[path]
 end
 
--- A property read by name only when its type is known to be safe to read. PC dump: a character's
--- "Face" property was a weak/soft reference (bytes 43 00 00 00 04 00 00 00: object index 0x43,
--- serial 4), and this UE4SS build reads those as a plain object pointer and crashes inside the
--- game (UE4SS issue #1433), before any check can run. The types come from the class itself
+-- A property read by name only when its type is known to be safe to read. UE4SS 1125 reads
+-- weak/soft references as a plain object pointer and crashes inside the game, before any check
+-- can run (UE4SS issue #1433; fixed in 1176). An early PC dump suggested a character's "Face" was
+-- one (bytes 43 00 00 00 04 00 00 00: object index 0x43, serial 4); not confirmed: in the camp's
+-- JMAP every "Face" is an ObjectProperty (book ch 2). The types come from the class itself
 -- (metadata, read once per class). Where UE4SS can't list them, the read goes ahead as before.
 local PROP_TYPES = {}         -- class address|name -> { property name -> type name } (false: can't list)
 local function propOf(obj, name, ...)
     if not valid(obj) then return nil end
     local key, c = TRACE.classKey(obj)
     if not key then return nil end
-    -- A read by name walks the class's property list. PC 17 Oct crash (UE4SS AV in
-    -- FField::GetFName under UStruct::FindProperty): a camp actor's "Face", 3 s after a fast
-    -- travel into camp. Guess: its class was still loading or being destroyed. Such a class is
-    -- not read; the object is looked at again later. Once per class per game-thread call.
+    -- A read by name walks the class's property list. PC 17 Oct 14:52 crash (UE4SS AV in
+    -- FFieldClassVariant::GetFName under its property cache and FindProperty): the read of a camp
+    -- actor's "Face", 3 s after a fast travel into camp. The cause is a guess. This check came from
+    -- one guess, that the class was still loading or being destroyed: such a class is not read
+    -- (nil, as for a name it lacks; a later pass may read it), and the skip is logged once per
+    -- class until the next map load. No archived log shows it firing: none of the 16 archived
+    -- sessions run with it (17 Oct 15:25 to 4 Nov) has a "skipped reading" line; later sessions,
+    -- such as those of 17 Nov, are not archived. So nothing in the logs supports that guess or
+    -- rules it out. The working guess is a stale entry in UE4SS's property cache (meshComponents;
+    -- book ch 17), also unproven. The same fault on 2 Nov 23:05, with no logs, is unexplained. A
+    -- class key in a dump is no proof of a read by name: propOf makes it before any read,
+    -- TRACE.classKey is also called by TRACE.outfitActor, meshComponents, isSkinActor and
+    -- isWardrobeActor, and an apply pass writes the same form into EXTRA_CLASS. The alive check
+    -- runs once per class per game-thread call.
     if not TRACE.once("classAlive", c, function(cl) return alive(cl, true) end) then
         TRACE.clsSkip = TRACE.clsSkip or {}
         if not TRACE.clsSkip[key] then
@@ -1915,7 +1943,10 @@ local function fixSlot(actor, active, comp, i, meshDefault, oldDefault, meshChan
                 -- a texture we set for a variant that is now off, unless the parent shows the same
                 -- one: then it is the material's own (a mod-only original from the shared pak) and
                 -- going back to the parent changes nothing. PC 17 Oct: a multi-outfit mod's swapped
-                -- Blueprint's materials use such textures; every look rebuilt three of them.
+                -- Blueprint's materials use such textures; every look rebuilt three of them (mat0,
+                -- mat3, mat5) on each swapped Sciel copy, once per look with no limit: 36 and 18
+                -- rebuilds in that night's two sessions, one slot of one class (its copies counted
+                -- together) up to 6 times.
                 local own = isMID(mat) and valid(mat.Parent) and textureParams(mat.Parent)[key]
                 local _, opath = nil, nil
                 if own then _, opath = TRACE.tex(own, true) end
@@ -1993,19 +2024,32 @@ local NAMED = { "Body", "Face", "Hair", "Eyebrows", "Eyelashes", "Beard", "Musta
 
 -- The actor's mesh components, named by their own object names (a Blueprint's components are named
 -- like its variables: Body, Face, ...), in NAMED order first. Not through the actor's properties,
--- except on skin and face actors (below): PC 17 Oct, two crashes at camp right after a fast travel, both inside UE4SS's property cache
--- (FindProperty -> FFieldClassVariant::GetFName) while reading "Face" of a camp character. Both
--- were the session's first camp visit, after reads of Face on other camp classes had passed. UE4SS
--- 1176 caches a property per class address; a guess that fits both dumps: an earlier class at the
--- same address left a stale entry for that name, and the cache handed back a freed property (book
--- ch 17). Calling K2_GetComponentsByClass still makes UE4SS look up a property of that name first
--- (a miss), then the native function; what it avoids is a hit on a Blueprint-defined property,
--- which is where both crashes faulted (14:52: the Body step only listed the class's properties,
--- which have no Body; the read of Face crashed). That this is enough is a guess: the crash came on
--- some first visits, not all, and no camp visit since has crashed.
--- Only outfit actors (the game's skin and face Blueprints) are also read by property: their Body,
--- Face, ... point at the pawn's components (the swap policy renders the outfit through the pawn),
--- which their own component list doesn't hold.
+-- except on skin and face actors (below). PC 17 Oct, two crashes at camp right after a fast
+-- travel, both on the session's first camp visit. 14:52: UE4SS faulted in
+-- FFieldClassVariant::GetFName under its property cache and FindProperty while the mod read
+-- "Face" of a camp character, after reads of Face on other camp classes had passed. 21:51 left no
+-- trail: it points to a read like that only through the shape of its dump (the fault in the
+-- game's FName-to-text function under UE4SS's GetFName, the property cache on the stack); two
+-- camp characters were done before it. UE4SS 1176 keeps a property cache (a hash map from
+-- FPropertyCacheKey to FProperty*: the type names are in both dumps; what the key holds and
+-- whether misses are stored are not known). A guess that fits both dumps: the key holds the class
+-- address, an earlier class at the same address left a stale entry for that name, and the cache
+-- handed back a freed property (book ch 2 and 17). Calling K2_GetComponentsByClass still
+-- makes UE4SS look up a property of that name first (a miss), then the native function; what it
+-- avoids is a hit on a Blueprint-defined property, which is where the 14:52 crash faulted (the
+-- Body step only listed the class's properties, which have no Body; the read of Face crashed).
+-- That this is enough is a guess. No archived camp visit since the change has crashed (book
+-- ch 17 counts them), but on 2 Nov 23:05 a session running it crashed with the same fault: a
+-- lookup by name faulting under the property cache. Its logs are gone, so where it was (camp,
+-- battle or elsewhere) and which read faulted are not known; sessions after 4 Nov, such as those
+-- of 17 Nov, are not archived.
+-- Outfit actors (the game's skin and face Blueprints) are still read by property here: their
+-- Body, Face, ... point at the pawn's components (the swap policy renders the outfit through the
+-- pawn), which their own component list doesn't hold. They are not the only reads by name:
+-- propOf has 12 other call sites, getMesh reads comp.SkinnedAsset and comp.StaticMesh,
+-- skeletonOf mesh.Skeleton, the material code m.Parent, m.TextureParameterValues and
+-- mesh.Materials, and UE4SS looks up every UFunction called by name as a property first. So the
+-- change narrows the risk; it doesn't remove it.
 TRACE.outfitActor = function(a)
     local key, c = TRACE.classKey(a)
     if not key then return false end

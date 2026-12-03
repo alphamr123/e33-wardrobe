@@ -4,10 +4,20 @@ which add-ons (UE4SS, ReShade/relimiter, frame generation, ...) are on it (devel
     pip install minidump
     python scripts/dump_threads.py <file.dmp> [<second.dmp>]
 
-With two dumps of one freeze (ProcDump -n 2 -s 5), threads that are running (not in a system
-call) at the same address in both are listed as "SPINNING": a busy loop. 15 Oct 2026 this found
-the relimiter add-on spinning at relimiter.addon64+0x10d1f in both UE4SS 1176 freezes, with no
-mod code on the game thread. scripts/analyze_dump.py names UE4SS's functions on the game thread.
+With two dumps of one freeze (ProcDump -n 2 -s 5), the threads' CPU times in both dumps (ProcDump
+writes them: the ThreadInfoList stream) say which threads ran between them, and each thread of the
+first dump gets a mark:
+  SPINNING  not in a system call, at the same address in both, and it used CPU for at least half the
+            time between them: a busy loop (15 Oct 2026: the relimiter add-on at relimiter.addon64+0x10d1f
+            in both UE4SS 1176 freezes, 6.0 s of 6 s);
+  HELD      the same position, but no CPU used: suspended or stopped, not a loop;
+  BUSY      used CPU between them, but less than that, or it moved, or it sits in a system call.
+A held thread looks like a spinning one by position alone: in the 16:11 pair (17 Oct) thread 2756 was
+marked SPINNING with no CPU used, while only one thread ran, the one writing a crash dump (book ch 20).
+Dumps without CPU times get the position rule only, marked "SPINNING?" (a guess). One dump gets no marks.
+sc= is the system call a thread waits in, in hex as analyze_dump.py prints it (0x34 = NtDelayExecution on
+the user's PC; the numbers are per Windows build), or None outside one.
+scripts/analyze_dump.py names UE4SS's functions on the game thread.
 """
 import os
 import struct
@@ -23,8 +33,12 @@ WATCH = ('UE4SS.dll', 'relimiter.addon64', 'dxgi.dll', 'renodx-clairobscur_exped
 
 
 def threads(path):
+    """{tid: (index, where, system call, first frames, add-ons, CPU seconds or None)}. CPU seconds: kernel
+    plus user time from the dump's ThreadInfoList (100 ns units), None when the dump has none."""
     mf = ad.load(path)
     mods = ad.modules(mf)
+    info = getattr(mf, 'thread_info', None)
+    cpu = {x.ThreadId: (x.KernelTime + x.UserTime) / 1e7 for x in info.infos} if info and info.infos else {}
     out = {}
     for i, t in enumerate(mf.threads.threads):
         rip = t.ContextObject.Rip
@@ -40,8 +54,40 @@ def threads(path):
                     flags.add(m)
                 if len(frames) < 4:
                     frames.append(f'{m}+{o:#x}')
-        out[t.ThreadId] = (i, f'{n}+{off:#x}', sc, frames, sorted(flags))
+        out[t.ThreadId] = (i, f'{n}+{off:#x}', sc, frames, sorted(flags), cpu.get(t.ThreadId))
     return out
+
+
+def dump_time(path):
+    """The header's TimeDateStamp (seconds), read directly: minidump 0.0.24's header.TimeDateStamp
+    gave the same wrong time for every dump."""
+    with open(path, 'rb') as f:
+        return struct.unpack_from('<I', f.read(24), 20)[0]
+
+
+def classify(a, b, gap=0):
+    """(marks, used) for the threads of dump a, given dump b of the same freeze (None: one dump) taken gap
+    seconds later. used: {tid: CPU seconds used between the dumps} for the threads that used any, a clock
+    tick too; marks: {tid: 'SPINNING', 'HELD', 'BUSY', 'SPINNING?' (no CPU times: position only) or ''}.
+    SPINNING needs half of gap or more: a thread caught twice at one place after a tick of CPU is BUSY."""
+    marks, used = {tid: '' for tid in a}, {}
+    if b is None:
+        return marks, used
+    for tid, (_, where, sc, _, _, cpu) in a.items():
+        if tid not in b:
+            continue
+        same = sc is None and b[tid][2] is None and b[tid][1] == where
+        d = b[tid][5] - cpu if cpu is not None and b[tid][5] is not None else None
+        if d is None or d < 0:                         # no CPU times (or the id went to a new thread)
+            marks[tid] = 'SPINNING?' if same else ''
+            continue
+        if d > 0:
+            used[tid] = d
+        if not d:
+            marks[tid] = 'HELD' if same else ''
+        else:
+            marks[tid] = 'SPINNING' if same and d >= 0.5 * gap else 'BUSY'
+    return marks, used
 
 
 def main():
@@ -50,11 +96,40 @@ def main():
         return 0 if len(sys.argv) > 1 else 2
     a = threads(sys.argv[1])
     b = threads(sys.argv[2]) if len(sys.argv) > 2 else None
-    for tid, (i, where, sc, frames, flags) in sorted(a.items(), key=lambda kv: kv[1][0]):
-        mark = ''
-        if b and tid in b and sc is None and b[tid][2] is None and b[tid][1] == where:
-            mark = 'SPINNING '
-        print(f'{mark}{i:3} tid {tid:6} {where} sc={sc} | {" ".join(frames)} | {",".join(flags)}')
+    gap = dump_time(sys.argv[2]) - dump_time(sys.argv[1]) if b is not None else 0
+    marks, used = classify(a, b, gap)
+    for tid, (i, where, sc, frames, flags, _) in sorted(a.items(), key=lambda kv: kv[1][0]):
+        mark = marks[tid] + ' ' if marks[tid] else ''
+        cpu = f' | cpu +{used[tid]:.3f} s' if tid in used else ''
+        sc = hex(sc) if sc is not None else None       # hex, as analyze_dump.py and the stub's "mov eax"
+        print(f'{mark}{i:3} tid {tid:6} {where} sc={sc} | {" ".join(frames)} | {",".join(flags)}{cpu}')
+    print()
+    if b is None:
+        print('one dump: no marks. Whether a thread is spinning can\'t be told from one dump: a thread outside a '
+              'system call (sc=None) may be running or held, so calling it spinning is a guess from the stack. '
+              'Take two dumps of the same freeze (ProcDump -n 2 -s 5) and give both.')
+        return 0
+    both = [tid for tid in a if tid in b]
+    timed = [tid for tid in both if a[tid][5] is not None and b[tid][5] is not None]
+    print(f'threads only in the first dump: {len(a) - len(both)}, only in the second: {len(b) - len(both)} '
+          f'(ended or started between the dumps)')
+    if not timed:
+        print('these dumps have no CPU times (ThreadInfoList): SPINNING? = outside a system call at the same '
+              'address in both, a guess from the position only; a held (suspended) thread looks the same.')
+        return 0
+    print(f'{len(used)} of {len(timed)} threads used CPU between the dumps (the dumps are {gap} s apart by '
+          f'their header times):')
+    for tid in sorted(used, key=used.get, reverse=True)[:8]:
+        print(f'  tid {tid:6} (thread {a[tid][0]}): +{used[tid]:.3f} s  {marks[tid] or "-"}')
+    one = next(iter(used)) if len(used) == 1 else None
+    if one is not None and marks[one] == 'SPINNING':
+        print(f'only one thread used CPU: tid {one}, SPINNING: a busy loop while every other thread was idle.')
+    elif one is not None:
+        print(f'only one thread used CPU (tid {one}): the pattern of a crash dump being written (that thread '
+              'writes it, the others are held meanwhile; book ch 20: dbgcore.dll on its stack), not of a freeze. '
+              'HELD threads are not spinning.')
+    elif not used:
+        print('no thread used CPU: the whole process was held (suspended) between the dumps.')
     return 0
 
 

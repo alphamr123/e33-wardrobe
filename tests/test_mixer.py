@@ -302,6 +302,69 @@ check('Apply refuses a Paks folder without global.utoc (it installed where the g
 check('  and the page warns', any('global.utoc' in w for w in Mw.view()['warnings']))
 Mw.mod_state(CC)['enabled'] = False; Mw.save()
 
+# C21: two paks override one asset when they carry the same package, which the game finds by its
+# package ID (each package's export-data chunk in the .utoc's table of contents). A container whose file
+# index is flat (no folders) or partial (some packages unlisted) used to be missed, because only the
+# index's paths were compared, letter case included.
+import struct
+def toc_with_chunks(files, chunks, indexed=True):
+    """tiny_utoc(files) with `chunks` (12-byte chunk IDs) in its table of contents; file i is chunk i."""
+    base = make_fake_library.tiny_utoc(files)
+    hdr = bytearray(base[:144])
+    struct.pack_into('<I', hdr, 24, len(chunks))
+    if not indexed:
+        hdr[80] = 0
+    return bytes(hdr) + b''.join(chunks) + b'\0' * 10 * len(chunks) + base[144:]
+def pkg_chunk(pid, kind=1):
+    return struct.pack('<Q', pid) + b'\0\0\0' + bytes([kind])
+BODY = 'Sandfall/Content/Characters/Lune/SK_Lune_Body.uasset'
+c21 = os.path.join(tmp, 'c21'); os.makedirs(c21)
+c21_files = {
+    'Indexed_P.utoc': toc_with_chunks([BODY], [pkg_chunk(0x1111)]),
+    'Flat_P.utoc': toc_with_chunks(['SK_Lune_Body.uasset'], [pkg_chunk(0x1111)]),
+    # partial: the index lists another package; the body's chunk (and a bulk-data chunk) are unlisted
+    'Partial_P.utoc': toc_with_chunks(['Sandfall/Content/Other/T_Other.uasset'],
+                                      [pkg_chunk(0x2222), pkg_chunk(0x1111), pkg_chunk(0x5555, kind=2)]),
+    'Lower_P.utoc': toc_with_chunks([BODY.lower()], [pkg_chunk(0x1111)]),
+    'NoIndex_P.utoc': toc_with_chunks([], [pkg_chunk(0x1111)], indexed=False),
+    # two paks that carry one package and name it nowhere (the ID's bytes 08 07 ... 01 in the chunk)
+    'Bare_P.utoc': toc_with_chunks([], [pkg_chunk(0x0102030405060708)], indexed=False),
+    'Bare2_P.utoc': toc_with_chunks([], [pkg_chunk(0x0102030405060708)], indexed=False),
+    'Other_P.utoc': toc_with_chunks(['Sandfall/Content/Characters/Lune/SK_Lune_Hair.uasset',
+                                     'Sandfall/Content/Other/T_Bulk.uasset'], [pkg_chunk(0x3333), pkg_chunk(0x5555)]),
+}
+for fn, data in c21_files.items():
+    open(os.path.join(c21, fn), 'wb').write(data)
+class C21Stub:
+    paks_dir = None
+    def mod_state(self, name): return {'enabled': True}
+    def folder_for(self, name): return name
+    def loose_paks(self): return []
+def c21_warnings(*fns):
+    resolved = {fn[:-7]: {'files': [(os.path.join(c21, fn), fn)], 'messages': []} for fn in fns}
+    e33_mixer.Mixer._cross_checks(C21Stub(), resolved)
+    return {m: [x['text'] for x in r['messages'] if 'several paks' in x['text']] for m, r in resolved.items()}
+for pair, what in ((('Indexed_P.utoc', 'Flat_P.utoc'), 'a flat file index'),
+                   (('Flat_P.utoc', 'Indexed_P.utoc'), 'a flat file index read first'),
+                   (('Indexed_P.utoc', 'Partial_P.utoc'), 'a partial file index'),
+                   (('Indexed_P.utoc', 'Lower_P.utoc'), 'the same path in other letter case'),
+                   (('Indexed_P.utoc', 'NoIndex_P.utoc'), 'no file index at all')):
+    w = c21_warnings(*pair)
+    check(f'C21: an overlap with {what} is found, named by its real path',
+          all(len(t) == 1 and '/Game/Characters/Lune/SK_Lune_Body' in t[0] for t in w.values()), w)
+w = c21_warnings('Flat_P.utoc', 'Partial_P.utoc')
+check('  two containers neither of which indexes the path: found by package ID, named as the flat index has it',
+      all(len(t) == 1 and '/SK_Lune_Body' in t[0] for t in w.values()), w)
+w = c21_warnings('Partial_P.utoc', 'Other_P.utoc')
+check('  no warning for containers with different packages (a bulk-data chunk is not a package)',
+      not any(w.values()), w)
+w = c21_warnings('Indexed_P.utoc', 'Flat_P.utoc', 'Partial_P.utoc')
+check('  three paks with one package: one warning per pak, naming all three',
+      all(len(t) == 1 and all(n in t[0] for n in ('Indexed_P', 'Flat_P', 'Partial_P')) for t in w.values()), w)
+w = c21_warnings('Bare_P.utoc', 'Bare2_P.utoc')
+check('  (C21 review) a package no pak names is shown by its package ID in decimal, as retoc list shows it',
+      all(len(t) == 1 and 'package ID 72623859790382856' in t[0] for t in w.values()), w)
+
 # a symlink planted inside _E33Mixer is not followed: files outside are never deleted
 outside = os.path.join(tmp, 'outside'); os.makedirs(outside)
 open(os.path.join(outside, 'keep.txt'), 'w').write('keep')

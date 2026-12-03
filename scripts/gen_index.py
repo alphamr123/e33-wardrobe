@@ -235,6 +235,66 @@ def monitor_rules():
     return rows
 
 
+def monitor_state_lines():
+    """(how, text, methods) of the lines monitor.py reads for its state rather than through a Rule. Scanned:
+    the Monitor methods that read lines (_read_*, _*_line, _mod_msg, _ue_*), and the module-level functions
+    they call, followed down (methods then holds (method, helper) pairs; helper None for the method itself).
+    Found there: every s.startswith('...') on a name, every '...' in / not in a name or a part of a line
+    (m.group(...)), and every module-level re.compile(...) pattern used with .match / .search. how is
+    'starts with', 'contains' or 'matches'. Book ch 19 (ledger 19-P17): the index left these out; review of
+    C24 round 1: the Fix-button tag, read through _fix_tag, was still left out."""
+    import ast
+    tree = ast.parse(read('app/backend/monitor.py'))
+    regexes = {n.targets[0].id: n.value.args[0].value for n in tree.body
+               if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+               and isinstance(n.value, ast.Call) and getattr(n.value.func, 'attr', None) == 'compile'
+               and n.value.args and isinstance(n.value.args[0], ast.Constant)}
+    helpers = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+
+    def line_text(x):                              # the line or a part of it; not self.x, not a dict lookup
+        return isinstance(x, ast.Name) or (isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute)
+                                           and x.func.attr == 'group')
+
+    def reads(fn):                                 # (how, text, line number) in one function's own body
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.args:
+                if n.func.attr == 'startswith' and isinstance(n.func.value, ast.Name):   # a line, not self.x
+                    a = n.args[0]
+                    for e in (a.elts if isinstance(a, ast.Tuple) else [a]):
+                        if isinstance(e, ast.Constant) and isinstance(e.value, str):
+                            yield 'starts with', e.value, n.lineno
+                elif n.func.attr in ('match', 'search') and isinstance(n.func.value, ast.Name) \
+                        and n.func.value.id in regexes:
+                    yield 'matches', regexes[n.func.value.id], n.lineno
+            elif isinstance(n, ast.Compare) and isinstance(n.left, ast.Constant) and isinstance(n.left.value, str) \
+                    and line_text(n.comparators[0]) and any(isinstance(o, (ast.In, ast.NotIn)) for o in n.ops):
+                yield 'contains', n.left.value, n.lineno
+
+    def called(fn):                                # the module-level functions fn calls
+        return [n.func.id for n in ast.walk(fn) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                and n.func.id in helpers]
+
+    found = {}                                     # (how, text) -> [first line number, [(method, helper)]]
+    for cls in (n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'Monitor'):
+        for fn in cls.body:
+            if not isinstance(fn, ast.FunctionDef) \
+                    or not re.fullmatch(r'_(read_\w+|\w+_line|mod_msg|ue_\w+)', fn.name):
+                continue
+            todo, seen = [(fn, None)], set()
+            while todo:
+                f, helper = todo.pop(0)
+                for how, text, line in reads(f):
+                    first, methods = found.setdefault((how, text), [line, []])
+                    found[(how, text)][0] = min(first, line)
+                    if (fn.name, helper) not in methods:
+                        methods.append((fn.name, helper))
+                for h in called(f):
+                    if h not in seen:
+                        seen.add(h)
+                        todo.append((helpers[h], h))
+    return [(how, text, methods) for (how, text), (_, methods) in sorted(found.items(), key=lambda kv: kv[1][0])]
+
+
 def build():
     files = source_files()
     out = ['# Index (generated)', '',
@@ -284,6 +344,16 @@ def build():
     pipe = '\\|'                                  # a | inside a table cell
     out += ['| %s | %s | %s |' % (s, ('`%s`' % t.replace('|', pipe)) if t else '(no pattern: a handler passes it the line)',
                                   w.replace('|', '/')) for s, t, w in monitor_rules()]
+    out += ['', '### Other lines the monitor reads', '',
+            'These raise no problem, but the Game log is built from them: the session start, the menu\'s version, '
+            'passes and the on-screen table, what the game was doing when it stalled. Changing their text breaks '
+            'those views. Found in `Monitor`\'s line methods: `_read_live` and `_live_line` read live_log.txt, '
+            '`_read_ue` and `_ue_line` UE4SS.log, `_mod_msg` the menu\'s own messages from either, `_pass_line` and '
+            '`_on_screen_line` the pass and on-screen lines of live_log.txt (and the parts of a pass line).', '',
+            '| Line | Read in |', '|---|---|']
+    out += ['| %s `%s` | %s |' % (how, text.replace('|', pipe),
+                                 ', '.join(f'`{m}`' + (f' via `{h}`' if h else '') for m, h in methods))
+            for how, text, methods in monitor_state_lines()]
     return '\n'.join(out) + '\n'
 
 

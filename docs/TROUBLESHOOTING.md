@@ -74,8 +74,8 @@ While recording is on, a watchdog writes
 - Another state (`mod work`, `dump`, …): the game stopped while the mod was working. The next
   line, `WATCHDOG: last mod step: …`, names the call it was making, and the `step` lines after it
   show the steps before (settings.txt `trace = true`, the default).
-- **No** watchdog line during a freeze: UE4SS's background thread was stuck too, or the process
-  died. Only a process dump can tell more.
+- **No** watchdog line during a freeze: UE4SS is writing a crash dump (look for a new
+  `ue4ss\crash_*.dmp`), UE4SS's background thread was stuck too, or the process died. Only a process dump can tell more.
 
 ## If the game freezes
 
@@ -116,7 +116,7 @@ and the game looks frozen for minutes while it is written). Leave it at 0 unless
 Open an issue on GitHub, or post in the Bugs tab of the Nexus Mods page, with:
 
 - what you did and what you expected;
-- your E33 Wardrobe and UE4SS versions (the first line of `UE4SS.log`), and Steam or Game Pass;
+- your E33 Wardrobe and UE4SS versions (UE4SS: the Git SHA on the second line of `UE4SS.log`), and Steam or Game Pass;
 - the mods you relocated;
 - from the app: **Copy problems** on the Game log tab, pasted into the post;
 - `report.txt` (checked for personal paths first). For a freeze or crash, also the copied
