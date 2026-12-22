@@ -14,7 +14,10 @@ old one becomes live_log_previous.txt, which is collected too). What it does:
   * runs scripts/analyze_dump.py on the dump (UE4SS frames named with UE4SS.pdb) into analysis.txt,
     with Windows user names in paths replaced by <user> as in report.txt, and prints the exception
     (or how a failed analysis ended) and the stall the mod's log ends in: the WATCHDOG line and the
-    mod's last steps after it (or the log's last lines when it doesn't end in a stall).
+    mod's last steps after it (or the log's last lines when it doesn't end in a stall), and a note when
+    the log looks like a crash dump was being written: a first WATCHDOG line a minute or more late, or
+    none though the dump was made after the log's session started; or says the log is from a later
+    session than the dump.
 Default --out: handoff/reports in this repository (git-ignored, never pushed). The folder is named
 after the crash time in the dump's name, so running again while a full dump is still written
 reuses it.
@@ -73,7 +76,7 @@ def redact(text, user=None):
 
 # UE4SS names a dump after the crash (crash_2026_10_17_16_09_37.6900913.dmp). The file's own time moves
 # while a full dump is written: on PC 17 Oct a rerun made a 16:15 folder beside the 16:10 one.
-_CRASH_TIME = re.compile(r'crash_(\d{4})_(\d\d)_(\d\d)_(\d\d)_(\d\d)_\d\d', re.I)
+_CRASH_TIME = re.compile(r'crash_(\d{4})_(\d\d)_(\d\d)_(\d\d)_(\d\d)_(\d\d)', re.I)
 
 
 def folder_stamp(dmp):
@@ -81,8 +84,11 @@ def folder_stamp(dmp):
     UEMinidump.dmp has no time in its name), else now (no dump)."""
     m = _CRASH_TIME.search(os.path.basename(dmp)) if dmp else None
     if m:
-        return '{}-{}-{}_{}{}'.format(*m.groups())
+        return '{}-{}-{}_{}{}'.format(*m.groups()[:5])
     return time.strftime('%Y-%m-%d_%H%M', time.localtime(os.path.getmtime(dmp) if dmp else time.time()))
+
+
+STALL = 'the stall the log ends in (watchdog)'
 
 
 def end_of_log(lines):
@@ -101,8 +107,69 @@ def end_of_log(lines):
         while j < len(lines) and re.match(r'^\S+ #\d+ (WATCHDOG: last mod step|\s*step )', lines[j]):
             j += 1
         block = lines[i:j][:50] + (lines[-1:] if j < len(lines) else [])
-        return 'the stall the log ends in (watchdog)', block
+        return STALL, block
     return 'the log does not end in a stall; its last lines', lines[-8:]
+
+
+# The watchdog checks every second and writes 6 s into a stall, so on time its first line says 6 or 7 s.
+# Minutes later it could not run (book ch 20: 338 s at 16:09, while a crash dump was written).
+LATE = 60
+_RAN_FOR = re.compile(r'WATCHDOG: the game thread has not run for (\d+) s')
+# main.lua's first line of every session (live_log.txt is replaced at each game start)
+_SESSION = re.compile(r'^\S+ #\d+ session start (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)')
+
+
+def crash_time(dmp):
+    """'YYYY-MM-DD HH:MM:SS' from a UE4SS dump's name, else None (no dump, or the engine's UEMinidump.dmp)."""
+    m = _CRASH_TIME.search(os.path.basename(dmp)) if dmp else None
+    return '{}-{}-{} {}:{}:{}'.format(*m.groups()) if m else None
+
+
+def session_start(lines):
+    """'YYYY-MM-DD HH:MM:SS' from a live log's "session start" line, else None."""
+    return next((m.group(1) for m in map(_SESSION.match, reversed(lines)) if m), None)
+
+
+def dump_sign(lines, dump, previous=None):
+    """Notes when the live log looks like a crash dump was being written (book ch 20), else None. dump: the
+    crash dump's path, or None; previous: live_log_previous.txt's lines when it was collected, else None.
+      * The stall the log ends in has a first WATCHDOG line LATE s or more late (16:09: 338 s). This reads
+        the log only, so it needs no dump.
+      * The log doesn't end in a stall, and the dump was made after its session started (21:51: the
+        watchdog never wrote): the crash time in the dump's name is not before the log's "session start".
+        Without either time, no claim.
+      * A dump older than the session start: the log is from a later session (review S1: in
+        2026-11-02_2305_crash the dump is from 23:05:43, live_log.txt from 3 Nov 01:08:23). It names
+        live_log_previous.txt only when collected, and says when that one is later than the dump too.
+    main() leaves it out when the dump is still open by the game: that message says it already."""
+    what, block = end_of_log(lines)
+    crash = crash_time(dump)
+    start = session_start(lines)
+    later = crash is not None and start is not None and crash < start
+    notes = []
+    if what == STALL:
+        m = _RAN_FOR.search(block[0])
+        if m and int(m.group(1)) >= LATE:
+            notes.append(f'the watchdog\'s first line came at {m.group(1)} s, not at 6 s: it could not write '
+                         f'before then, probably because every thread was held, as while UE4SS writes a crash dump '
+                         f'(book ch 20: 338 s at 16:09)')
+    elif crash is not None and start is not None and not later:
+        notes.append('no WATCHDOG line at the end, though there is a crash dump made after this session '
+                     'started: the watchdog writes 6 s into a stall unless every thread is held (as while '
+                     'UE4SS writes a crash dump) or something holds the Lua lock. If the game looked frozen '
+                     'before it closed, that was probably the dump being written (book ch 20: 21:51)')
+    if later:
+        prev = session_start(previous) if previous is not None else None
+        if previous is None:
+            also = ''
+        elif prev is not None and crash < prev:
+            also = (f' (live_log_previous.txt, session start {prev}, is later than the dump too: neither '
+                    f'collected log is from the crash\'s session)')
+        else:
+            also = ' (live_log_previous.txt, collected too, is the session before it)'
+        notes.append(f'the crash dump ({crash}) is older than this live log (session start {start}): the log is '
+                     f'from a later session and says nothing about the crash{also}')
+    return '\n'.join(notes) or None
 
 
 def main(argv=None):
@@ -124,7 +191,7 @@ def main(argv=None):
     dmp = newest_dump(win64)
     out = os.path.join(out_root, folder_stamp(dmp) + '_crash')
     os.makedirs(out, exist_ok=True)
-    got, locked = [], False
+    got, locked, held = [], False, False
     if dmp:
         dst = os.path.join(out, os.path.basename(dmp))
         try:
@@ -141,6 +208,7 @@ def main(argv=None):
                 except OSError:
                     pass
             if isinstance(e, PermissionError):
+                held = True
                 print(f'the crash dump is still open by the game (UE4SS may still be writing it, a full dump '
                       f'takes minutes): {dmp}\n  collecting the logs now; run this again once the game has '
                       f'closed (end it in Task Manager if it stays frozen) to move and read the dump')
@@ -185,6 +253,13 @@ def main(argv=None):
             lines = f.read().splitlines()
         what, tail = end_of_log(lines)
         print(f'\nthe mod\'s log at the end: {what}:\n  ' + '\n  '.join(x[:200] for x in tail))
+        previous = None
+        if 'live_log_previous.txt' in got:                 # collected in this run
+            with open(os.path.join(out, 'live_log_previous.txt'), encoding='utf-8', errors='replace') as f:
+                previous = f.read().splitlines()
+        note = None if held else dump_sign(lines, dmp, previous)
+        if note:
+            print(f'\n{note}')
     return 3 if locked else 0
 
 

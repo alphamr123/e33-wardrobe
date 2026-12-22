@@ -155,9 +155,9 @@ same masks. How it works: [HOW_IT_WORKS.md](HOW_IT_WORKS.md#clean).
 ## Fix look
 
 If a character looks wrong, **Fix look** asks the game to dress everyone again (as re-equipping
-the outfit does) and then applies your picks again. Wear's memory of the original outfits is
-kept. Material slots that the game's own outfit leaves empty are emptied again, in case a removed
-mod left something there.
+the outfit does; it may re-dress only the party leader) and then applies your picks again. Wear's
+memory of the original outfits is kept. Material slots that the game's own outfit leaves empty are
+emptied again, in case a removed mod left something there.
 
 ## Peek
 

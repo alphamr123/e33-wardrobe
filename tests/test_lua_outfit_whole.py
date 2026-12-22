@@ -21,6 +21,7 @@ from lupa import lua54
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_lua_mock as base  # noqa: E402
+from test_lua_switching import UPVAL  # noqa: E402  (main.lua's locals, for the white-box checks)
 
 EXTRA = r'''
 -- a "barefoot" outfit mesh that hides its boots' slot with the game's Hide_Material
@@ -1022,6 +1023,115 @@ def main():
           mesh() == CHIC and m0 == '/Game/Characters/Lune/Body/MI_Body_Lune.MI_Body_Lune'
           and '0 material(s) the game had on it are back, 1 rebuilt (the game had freed them)' in live,
           (mesh(), m0, [x for x in live.splitlines() if 'are back' in x][-1:]))
+    shutil.rmtree(tmp, ignore_errors=True)
+
+    # ---- the same freed instance as a donor (PROBLEMS C36): Wear.before offers a kept record's
+    # materials to fill a worn mesh's empty slots. The restore above checks the name; this must too,
+    # or another material at that address fills the slot. (White box: main.lua's Wear table.)
+    tmp, mod, L, G, W, mesh, tex = run('')
+    L.execute(UPVAL)
+    donor = L.eval(r'''function()
+      local Wear = UPVAL("Wear")
+      local none = new("SkeletalMeshComponent", "/Game/Map.Actor.NoSlots", {}, { GetNumMaterials = function() return 0 end })
+      local skin = get("/Game/Characters/Lune/Body/MI_Body_Lune.MI_Body_Lune")
+      local function record()       -- a Wear record of the game's instance on slot 0 ("body")
+        local mid = ACTORS[1].Body:CreateDynamicMaterialInstance(0, skin, FName("None"))
+        return mid, { mats = { [0] = mid }, snaps = { [0] = Wear.snapshot(mid) }, names = { [0] = "body" } }
+      end
+      local mid, r = record()
+      local b = Wear.before(none, nil, r)
+      local same = b.byName.body == mid and b.skin == mid
+      mid, r = record()
+      mid._path = mid._path .. "_freed"                          -- another object at that address now
+      b = Wear.before(none, nil, r)
+      local reused = b.byName.body == nil and b.skin == nil
+      return same, reused
+    end''')()
+    check('a kept record\'s material is a donor for empty slots while it is the same object (its name)', donor[0], donor)
+    check('  a freed instance whose address holds another material now is not a donor (as the restore above)',
+          donor[1], donor)
+    shutil.rmtree(tmp, ignore_errors=True)
+
+    # ---- the same when the game's material couldn't be snapshotted (PROBLEMS C36, option C): the Wear
+    # record keeps its name anyway, so the donor and the restore still tell it from another object at
+    # that address. Wear.snapshot is made to fail while the record is made; then Unwear.
+    # 'noname': its name can't be read either then (the record keeps no name), and reads again later:
+    # today that slot is refused, as after a reuse (pinned, not a design choice: review r2 P1).
+    for case in ('same', 'reused', 'noname'):
+        reuse = case != 'same'
+        tmp, mod, L, G, W, mesh, tex = run('')
+        L.execute(UPVAL)
+        li = [x.id for x in W.slots().values()].index('L/Body') + 1
+        L.execute('GAMEMID = ACTORS[1].Body:CreateDynamicMaterialInstance(0, '
+                  'get("/Game/Characters/Lune/Body/MI_Body_Lune.MI_Body_Lune"), FName("None")); '
+                  'GAMEMID_NAME = GAMEMID._path; WEAR_T = UPVAL("Wear"); SNAP_F = WEAR_T.snapshot; '
+                  'WEAR_T.snapshot = function() error("snapshot failed") end')
+        if case == 'noname':
+            L.execute('rawset(GAMEMID, "GetFullName", function() error("name read failed") end)')
+        W.setVariant(li, 1)                                      # worn in place of Chic (Auto Wear)
+        G.settle()
+        G.tickGT(40)
+        L.execute('WEAR_T.snapshot = SNAP_F')
+        if case == 'noname':
+            L.execute('rawset(GAMEMID, "GetFullName", nil)')     # the same object; its name reads again
+            L.execute('GAMEMID_NAME = nil')                       # the record should hold no name
+        elif reuse:
+            L.execute('GAMEMID._path = GAMEMID._path .. "_freed"')   # another object at that address now
+        rec = L.eval(r'''function()
+          local rec
+          for _, r in pairs(UPVAL("FORCED_FROM")) do if r.mats and r.mats[0] == GAMEMID then rec = r end end
+          if not rec then return "no record" end
+          local s = rec.snaps and rec.snaps[0]
+          local named = s ~= nil and s.name == GAMEMID_NAME and s.parent == nil
+          local none = new("SkeletalMeshComponent", "/Game/Map.Actor.NoSlots", {}, { GetNumMaterials = function() return 0 end })
+          local b = WEAR_T.before(none, nil, rec)
+          return named, b.byName.body == GAMEMID and b.skin == GAMEMID
+        end''')()
+        W.setWear('L/Body', False)
+        G.settle()
+        live = open(os.path.join(mod, 'live_log.txt'), encoding='utf-8').read()
+        back = [x for x in live.splitlines() if 'are back' in x][-1:]
+        on0 = L.eval('function() return ACTORS[1].Body:GetMaterial(0) == GAMEMID end')()
+        if case == 'noname':
+            check('  a slot whose snapshot and name both failed when recorded is no donor once its name reads',
+                  rec == (True, False), rec)
+            check('  and Unwear doesn\'t put it back (no name to tell it by, nothing to rebuild from)',
+                  mesh() == CHIC and on0 is False and back and '0 material(s) the game had on it are back' in back[0]
+                  and 'rebuilt' not in back[0], (mesh(), on0, back))
+        elif not reuse:
+            check('  a slot whose snapshot failed keeps its name in the Wear record, and is a donor while it is '
+                  'the same object', rec == (True, True), rec)
+            check('  and Unwear puts it back', mesh() == CHIC and on0 is True and back
+                  and '1 material(s) the game had on it are back' in back[0], (mesh(), on0, back))
+        else:
+            check('  after its address is reused it is not a donor', rec == (True, False), rec)
+            check('  and Unwear doesn\'t put the other object back (nothing to rebuild from: no override)',
+                  mesh() == CHIC and on0 is False and back and '0 material(s) the game had on it are back' in back[0]
+                  and 'rebuilt' not in back[0], (mesh(), on0, back))
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # ---- one bad slot (PROBLEMS C37): Wear.emptyBack empties the slots the game's mesh ships empty.
+    # A read that fails on one slot must leave that slot as it is and go on with the others. (The
+    # caller's pcall used to end the whole body there.)
+    tmp, mod, L, G, W, mesh, tex = run('')
+    L.execute(UPVAL)
+    empty = L.eval(r'''function()
+      local Wear = UPVAL("Wear")
+      asset("SkeletalMesh", "/Game/Characters/Lune/Base/SK_Lune_Three", "SK_Lune_Three",
+        { Materials = TArray({ { MaterialInterface = get("/Game/Characters/Lune/Body/MI_Body_Lune.MI_Body_Lune"), MaterialSlotName = FName("Skin") },
+                               { MaterialSlotName = FName("lambert1") }, { MaterialSlotName = FName("lambert3") } }) })
+      local mesh3 = get("/Game/Characters/Lune/Base/SK_Lune_Three.SK_Lune_Three")
+      local comp = meshComp("Body3", mesh3)
+      local chic = get("/Game/Characters/Lune/Chic/MI_Chic.MI_Chic")
+      local bad = comp:CreateDynamicMaterialInstance(1, chic, FName("None"))
+      rawset(bad, "_p", setmetatable({}, { __index = function(_, k)   -- reading its parent fails
+        if k == "Parent" then error("property read failed") end end }))
+      comp:SetMaterial(2, chic)                                -- a leftover on the other empty slot
+      local ok, n = pcall(Wear.emptyBack, comp, { [0] = mesh3._p.Materials._items[1].MaterialInterface }, nil, nil, nil)
+      return ok, ok and n or tostring(n), comp:GetMaterial(1) == bad, comp:GetMaterial(2) == nil
+    end''')()
+    check('Wear.emptyBack: a slot whose parent can\'t be read stays as it is, and the next empty slot is still emptied',
+          empty == (True, 1, True, True), empty)
     shutil.rmtree(tmp, ignore_errors=True)
 
     # ---- PC 17 Nov, all-options run: an option that brings the outfit's own Blueprint, whose Body

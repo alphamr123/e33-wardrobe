@@ -572,6 +572,142 @@ def test_library_view():
           not any('Label Twin' in t for t in texts) and not any('chic_mymod' in i.lower() for x in d['notes']
                                                                  for i in x.get('items', [])), texts)
     check('  the summary counts them', n['notes'] == len(d['notes']))
+    # C32: since C9 the relocator splits each package's unresolved links by cause (unresolved_kinds:
+    # 'nowhere', 'exists', 'unchecked'; e33_relocate.classify_unresolved). The app words each as the
+    # relocator's notes do; a report without the split (an older relocator, as above) keeps its text.
+    bp, mt = '/Game/M/BP_Skin', '/Game/M/MI_Trim'
+    cls32 = {bp: {'class': 'BlueprintGeneratedClass'}, mt: {'class': 'MaterialInstanceConstant'}}
+    r32 = {'unresolved': {bp: 4, mt: 1}, 'unresolved_kinds': {bp: {'nowhere': 1, 'exists': 2, 'unchecked': 1},
+                                                              mt: {'nowhere': 0, 'exists': 1, 'unchecked': 0}}}
+    got32 = library.option_notes(r32, cls32, {bp: ['/Game/M/MI_Gone']})
+    check("C32: an option's lost links worded by cause, as in the relocator's notes: in neither the game nor the mod "
+          '(with the name read from the mod), exists (please report), not checked', got32 == [
+              'One link in BP_Skin points to /Game/M/MI_Gone, which is in neither the game nor the mod; the game leaves '
+              'it empty, as with the original mod.',
+              "2 links in BP_Skin point to files that exist (in the game or the mod) but couldn't be linked when the "
+              'option was prepared; they stay empty in game. Please report this.',
+              "One link in BP_Skin couldn't be resolved when the option was prepared (whether its file exists wasn't "
+              'checked); it stays empty in game.',
+              "One texture link in MI_Trim points to a file that exists (in the game or the mod) but couldn't be linked "
+              'when the option was prepared; the menu fills it in game. Please report this.'], got32)
+    two = {'unresolved': {bp: 2}, 'unresolved_kinds': {bp: {'nowhere': 2, 'exists': 0, 'unchecked': 0}}}
+    check("  no names read: \"in neither the game nor the mod\", not \"a file the mod doesn't include\"",
+          library.option_notes(two, cls32) == ['2 links in BP_Skin point to files that are in neither the game nor the '
+                                               'mod; the game leaves them empty, as with the original mod.'],
+          library.option_notes(two, cls32))
+    check('  a report from an older relocator (no unresolved_kinds) keeps the earlier text',
+          library.option_notes({'unresolved': {bp: 2}}, cls32) == [
+              "2 links in BP_Skin point to a file the mod doesn't include; the game leaves them empty, as with the "
+              'original mod.'], library.option_notes({'unresolved': {bp: 2}}, cls32))
+
+    def miss32(r):
+        return [{'in': p, 'name': p.rsplit('/', 1)[1], 'links': k, 'texture': p == mt,
+                 'names': ['/Game/M/MI_Gone'] if p == bp else [], 'found_in': []} for p, k in sorted(r['unresolved'].items())]
+    old32 = {'unresolved': {bp: 1}}
+    ex32 = {'unresolved': {bp: 1}, 'unresolved_kinds': {bp: {'nowhere': 0, 'exists': 1, 'unchecked': 0}}}
+    try:
+        mod32 = library.unresolved_mod_notes([('Row', o, miss32(r), r) for o, r in (('A', r32), ('B', old32), ('C', ex32))],
+                                             False)
+    except Exception as e:
+        mod32 = repr(e)
+    check("  the mod's notes: one per cause, the 'exists' options counted on their own; an older report's option "
+          'keeps the earlier text', mod32 == [
+              {'level': 'info', 'text': "1 option links to files the mod doesn't include: B.",
+               'items': ['B (BP_Skin: 1 link to /Game/M/MI_Gone)'], 'what': 'options'},
+              {'level': 'info', 'text': '1 option links to files that are in neither the game nor the mod: A.',
+               'items': ['A (BP_Skin: 1 link to /Game/M/MI_Gone)'], 'what': 'options'},
+              {'level': 'warn', 'text': "2 options link to files that exist (in the game or the mod) but couldn't be "
+                                        'linked when they were prepared: A and C. Please report this.',
+               'items': ['A (BP_Skin: 2 links; MI_Trim: 1 link)', 'C (BP_Skin: 1 link)'], 'what': 'options'},
+              {'level': 'info', 'text': "1 option has links that couldn't be resolved when it was prepared (whether the "
+                                        "files exist wasn't checked): A.",
+               'items': ['A (BP_Skin: 1 link)'], 'what': 'options'}], mod32)
+    # review r1 S1: a name is called missing only under /Game/ or /Engine/ (the relocator's SURE_ROOTS: a
+    # plugin path's mount is a guess, so it lands in 'unchecked'), and only when no more names than links remain
+    mix = {'unresolved': {bp: 2}, 'unresolved_kinds': {bp: {'nowhere': 1, 'exists': 0, 'unchecked': 1}}}
+    gone2 = ['/Game/M/MI_Gone', '/Interchange/X/Y']
+    got_mix = library.option_notes(mix, cls32, {bp: gone2})
+    check("  (review r1) a 'nowhere' link and an unchecked plugin-path one: only the /Game/ name is called missing, "
+          'the unchecked sentence names nothing', got_mix == [
+              'One link in BP_Skin points to /Game/M/MI_Gone, which is in neither the game nor the mod; the game leaves '
+              'it empty, as with the original mod.',
+              "One link in BP_Skin couldn't be resolved when the option was prepared (whether its file exists wasn't "
+              'checked); it stays empty in game.'], got_mix)
+    mix_miss = [{'in': bp, 'name': 'BP_Skin', 'links': 2, 'texture': False, 'names': gone2, 'found_in': []}]
+    try:
+        mod_mix = [x['items'] for x in library.unresolved_mod_notes([('Row', 'A', mix_miss, mix)], False)]
+    except Exception as e:
+        mod_mix = repr(e)
+    check("  the mod's items too: 'nowhere' names only /Game/M/MI_Gone, 'unchecked' names nothing",
+          mod_mix == [['A (BP_Skin: 1 link to /Game/M/MI_Gone)'], ['A (BP_Skin: 1 link)']], mod_mix)
+    more = {'unresolved': {bp: 1}, 'unresolved_kinds': {bp: {'nowhere': 1, 'exists': 0, 'unchecked': 0}}}
+    two_names = ['/Game/M/A', '/Engine/M/B']
+    more_miss = [{'in': bp, 'name': 'BP_Skin', 'links': 1, 'texture': False, 'names': two_names, 'found_in': []}]
+    try:
+        more_mod = library.unresolved_mod_notes([('Row', 'A', more_miss, more)], False)[0]['items']
+    except Exception as e:
+        more_mod = repr(e)
+    got_more = library.option_notes(more, cls32, {bp: two_names})
+    check('  more names than links: one link never points to two files (no names)', got_more == [
+        'One link in BP_Skin points to a file that is in neither the game nor the mod; the game leaves it empty, as '
+        'with the original mod.'] and more_mod == ['A (BP_Skin: 1 link)'], (got_more, more_mod))
+    got_oldp = library.option_notes({'unresolved': {bp: 1}}, cls32, {bp: ['/MyPlugin/X/B']})
+    check('  an older report: the same words, a plugin-path name left out', got_oldp == [
+        "One link in BP_Skin points to a file the mod doesn't include; the game leaves it empty, as with the original "
+        'mod.'], got_oldp)
+    # review r2 polish a: with a name left out and fewer names left than links, "2 links ... point to /Game/M/A"
+    # would read as if both went to that one file: name none (the mixed case above keeps its one name for one link)
+    drop2 = ['/Game/M/A', '/MyPlugin/X/B']
+    got_drop = library.option_notes({'unresolved': {bp: 2}}, cls32, {bp: drop2})
+    try:
+        drop_mod = library.unresolved_mod_notes([('Row', 'A', [{'in': bp, 'name': 'BP_Skin', 'links': 2, 'texture': False,
+                                                                 'names': drop2, 'found_in': []}], {'unresolved': {bp: 2}})],
+                                                False)[0]['items']
+    except Exception as e:
+        drop_mod = repr(e)
+    check('  (review r2) a name left out and fewer names left than links: none named, in the note and the mod item',
+          got_drop == ["2 links in BP_Skin point to a file the mod doesn't include; the game leaves them empty, as with "
+                       'the original mod.'] and drop_mod == ['A (BP_Skin: 2 links)'], (got_drop, drop_mod))
+    # review r1 P3: a split that doesn't add up, or one without this package, is all 'not checked'
+    try:
+        bad_split = (library.link_kinds({'unresolved_kinds': {bp: {'nowhere': 3, 'exists': 2}}}, bp, 4),
+                     library.link_kinds({'unresolved_kinds': {mt: {'nowhere': 1}}}, bp, 2))
+    except Exception as e:
+        bad_split = repr(e)
+    check("  a split that doesn't add up, or has no entry for the package: all 'unchecked' (no count that doesn't "
+          "match the package's links)", bad_split == ([('unchecked', 4)], [('unchecked', 2)]), bad_split)
+    # the same through mod_details: Short's link is one the relocator found exists
+    rep_path = os.path.join(md, 'relocate_report.json')
+    paths.write_json(rep_path, dict(report, **{va['id']: dict(report[va['id']], unresolved_kinds={
+        mi: {'nowhere': 0, 'exists': 1, 'unchecked': 0}})}))
+    try:
+        d32 = library.mod_details(library.View(lib, paks, lua, active={'Fresh Mod'}), 'Neutral Set')
+    finally:
+        paths.write_json(rep_path, report)
+    s32 = next((o for o in d32['rows'][0]['options'] if o['label'] == 'Short'), {})
+    link32 = [x for x in d32['notes'] if 'link' in x['text'] and 'Short' in x['text']]
+    check("  mod_details reads unresolved_kinds: Short's note and the mod's note say the file exists, nothing says "
+          "the mod doesn't include it", s32.get('notes') == [
+              "One texture link in MI_Lune_Clea points to a file that exists (in the game or the mod) but couldn't be "
+              'linked when the option was prepared; the menu fills it in game. Please report this.']
+          and link32 == [{'level': 'warn', 'text': "1 option links to files that exist (in the game or the mod) but "
+                                                   "couldn't be linked when it was prepared: Short. Please report this.",
+                          'items': ['Short (MI_Lune_Clea: 1 link)'], 'what': 'options'}]
+          and not any("doesn't include" in t for t in [x['text'] for x in d32['notes']] + s32.get('notes', [])),
+          (s32.get('notes'), d32['notes']))
+    # a --strict-imports refusal: "in neither the game nor the mod" only when that is all it says
+    R = library._t()['relocate']
+    pre = '3 import(s) could not be resolved in BP_Skin (3): '
+    plain = {k: library.plain_error(pre + R.unresolved_counts({bp: kinds})) for k, kinds in (
+        ('nowhere', {'nowhere': 3, 'exists': 0, 'unchecked': 0}), ('exists', {'nowhere': 1, 'exists': 2, 'unchecked': 0}),
+        ('unchecked', {'nowhere': 0, 'exists': 0, 'unchecked': 3}))}
+    plain['old'] = library.plain_error(pre + 'the variant references assets that are neither in the game nor in this mod '
+                                       '- is a required pak from the mod page missing from the library?')
+    neutral = ("It links to files the relocator couldn't resolve; relocate_console.txt in Paks\\~mods\\_E33Wardrobe "
+               'says which and why.')
+    check('  a refused option (--strict-imports): neutral words unless every link is in neither the game nor the mod',
+          plain == {'nowhere': 'It links to files that are in neither the game nor the mod.', 'exists': neutral,
+                    'unchecked': neutral, 'old': 'It links to files that are in neither the game nor the mod.'}, plain)
     f = library.mod_details(v, 'Failed Mod')
     check('a failed mod: its option says why, in plain words', f['state'] == 'failed' and f['rows'][0]['options'][0]['error']
           == "Only a .pak file, no .utoc: this option can't be switched in game.", f['rows'])

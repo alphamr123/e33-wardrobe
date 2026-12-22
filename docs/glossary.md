@@ -50,7 +50,7 @@ ch 6, 13).
 **Pick / selection**: the option chosen per slot, kept in `selection.txt`.
 
 **Wear**: put an option's mesh on over whatever outfit the character wears now. **Auto Wear**
-switches Wear on when a pick doesn't fit the worn outfit (by default not for a skin mod: see Skin mod).
+turns Wear on when a pick doesn't fit the worn outfit (by default not for a skin mod: see Skin mod).
 
 **Skin mod**: an option whose only meshes are base bodies (Placeholder) and whose textures and
 materials are all named for the body or the skin (`Lune_Body_BaseColor`, `body_high_Normal`). A
@@ -103,7 +103,7 @@ on paper, about 65 ms in game (book ch 16). The mod's timers (`later`, `SCHED`) 
 
 **Look (actor look)**: one `applyToActor` call on one actor. Counted in the `stats` line.
 
-**Fix look**: asks the game to re-dress every character (`ApplyCurrentCharacterSkin`), then a pass.
+**Fix look**: asks the game to re-dress every character (`ApplyCurrentCharacterSkin` on each skin component, cutscene ones skipped), then a pass. On 17 Nov the game re-dressed only Lune, the character shown.
 
 **Clean**: blood and dirt off the characters (zero masks).
 
@@ -156,7 +156,7 @@ ticks (longer is left to the watchdog), with the mod's work in the tick before; 
 own work took N ms in one frame`: one loop tick of the mod took 150 ms or more.
 
 **Busy / calm**: a frame of 500 ms or more, or 5 or more new actors (BeginPlay calls) between two
-loop ticks, within the last 10 loop ticks (0.5 s on paper, about 0.66 s in game); new skins and
+loop ticks, within the last 10 loop ticks (0.5 s on paper, about 0.64 s in game); new skins and
 passes wait for calm (at most 200 loop ticks, about 13 s in game).
 
 **live_log.txt / report.txt / dump.txt**: the session log (one line per event, read by the app);
@@ -180,17 +180,18 @@ toward the game's spellings: a link to a game path the mod doesn't ship is left 
 themselves, never the game's; a name the mod spells two ways is left out (book ch 13).
 
 **Soft reference**: a link to an asset by path, loaded only when asked for (for a class, a soft
-class reference, `TSoftClassPtr`); the game's
-`AssignBodyAndFaceSkinAsync` takes the outfit as one. UE4SS 1125 crashes reading them (#1433),
-1176 doesn't.
+class reference, `TSoftClassPtr`); the game's `AssignBodyAndFaceSkinAsync` takes the outfit as
+one. UE4SS 1125 crashes reading them (#1433), 1176 doesn't.
 
 **Minidump**: a Windows dump file (signature `MDMP`, a directory of streams). In everyday use, one
 without the process's full memory (ProcDump `-mm`, UE4SS's small crash dump); one with it is a
 **full dump** (UE4SS with `FullMemoryDump = 1`). Read with `scripts/analyze_dump.py`.
 
-**SPINNING**: `scripts/dump_threads.py`'s mark for a thread outside a system call at the same
-address in both of two dumps. A held thread (no CPU time used in between) looks the same (book
-ch 20).
+**SPINNING / HELD / BUSY**: `scripts/dump_threads.py`'s marks from two dumps of one freeze, in any
+order (book ch 20). SPINNING: at one address outside a system call in both, CPU used for at least
+half the time between (a busy loop). HELD: the same, no CPU used. BUSY: other CPU use; one clock
+tick in a system call in both gets no mark. `SPINNING?`: at one place, but no usable CPU times
+(none, or less in the second dump); or CPU used while the dump times are equal or missing.
 
 **RemoteUnrealParam**: UE4SS's wrapper for a value inside a call's parameter block or the engine's
 memory, read with `:get()`; an array comes back as a Lua table of them.
@@ -218,3 +219,9 @@ that would show a claim wrong, not for cases that agree (CLAUDE.md).
 
 **Negative cache**: `TRACE.notPawn`, the classes known not to be pawns, which the BeginPlay hook
 skips.
+
+**Code fingerprint**: the first 12 hex digits of a SHA-256 over the relocator's seven source files
+(`FINGERPRINT_FILES` in `tools/e33common.py`; line endings don't count), in each
+`relocate_console.txt` header and in `--version`. It tells fix builds apart, since VERSION changes
+only at a release. A relocator run started from the app writes the one stamped into the app when it
+was built. It doesn't cover the Mixer, `tools/rules/` or the in-game mod (book ch 22).

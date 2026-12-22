@@ -22,8 +22,8 @@ def _fstring(buf, pos):
         return '', pos
     if n > 0:
         return buf[pos:pos + n - 1].decode('latin-1'), pos + n
-    n = -n
-    return buf[pos:pos + 2 * n - 2].decode('utf-16-le'), pos + 2 * n
+    n = -n                           # UTF-16; a lone surrogate is kept, as in _name_batch (C38)
+    return buf[pos:pos + 2 * n - 2].decode('utf-16-le', 'surrogatepass'), pos + 2 * n
 
 
 def read_utoc(path):

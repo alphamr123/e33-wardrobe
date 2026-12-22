@@ -294,10 +294,11 @@ TRACE.scene = function(a)
     live("scene: %s began", name)
 end
 -- "Busy": a burst of new actors (a map, a cutscene or a battle being set up) or a long frame in
--- the last 0.5 s. New skins and passes wait for calm (at most 10 s): both freezes on PC were in
--- the mod's look at a just-spawned skin during such a burst.
+-- the last 10 loop ticks. New skins and passes wait for calm (at most 200 ticks): both freezes on
+-- PC were in the mod's look at a just-spawned skin during such a burst. A tick is 50 ms asked and
+-- about 63.8 ms measured (book ch 16): 10 ticks are about 0.64 s, 200 about 12.8 s.
 TRACE.bp, TRACE.busyAt, TRACE.tick = 0, -1000, 0   -- loop ticks: of the last burst, now
-TRACE.busy = function() return TRACE.tick - TRACE.busyAt < 10 end           -- 10 ticks = 0.5 s
+TRACE.busy = function() return TRACE.tick - TRACE.busyAt < 10 end           -- 10 ticks: ~0.64 s
 TRACE.timed = function(name, f, ...)          -- f(...) with its time added to the statistics
     local outer = TRACE.acc
     TRACE.acc = TRACE.on and {} or nil
@@ -1740,7 +1741,12 @@ Wear.before = function(comp, mesh, prev)         -- what the body shows before i
         if not b.skin and Wear.isSkin(m, nm) then b.skin = m end
     end
     if prev and prev.mats then                  -- under a worn mesh: the outfit the game put there
-        for i, m in pairs(prev.mats) do add(m, prev.names and prev.names[i]) end
+        for i, m in pairs(prev.mats) do
+            -- the game may have freed it, and the address may hold another material now: the same
+            -- object only by its name, as the restore checks (every kept slot keeps its name)
+            local s = prev.snaps and prev.snaps[i]
+            if s == nil or fullPath(m) == s.name then add(m, prev.names and prev.names[i]) end
+        end
     end
     local names = mesh and Wear.slotNames(mesh) or {}
     local ok, n = pcall(function() return comp:GetNumMaterials() end)
@@ -1987,15 +1993,23 @@ Wear.emptyBack = function(comp, defaults, old, skip, tmpl)
     end
     local cleared = 0
     for i = 0, (okn and n or 0) - 1 do
+        local okB, bp = false, nil
         if not keep[i] and not valid(defaults[i]) then
-            local okm, m = pcall(function() return comp:GetMaterial(i) end)
-            local base = okm and alive(m) and (isMID(m) and m.Parent or m) or nil
-            local bp = base and pkgPath(base)
-            if bp and (old == nil or (valid(old[i]) and pkgPath(old[i]) == bp) or variantOwned(base, bp)) then
-                change("mat%d %s -> empty (the game's mesh has no material for this slot%s)", i, bp,
-                    old == nil and "; Fix look" or "")
-                if pcall(function() comp:SetMaterial(i, nil) end) then cleared = cleared + 1 end
-            end
+            -- one slot at a time: a read that fails leaves this slot as it is, and the loop goes on
+            okB, bp = pcall(function()
+                local okm, m = pcall(function() return comp:GetMaterial(i) end)
+                local base = okm and alive(m) and (isMID(m) and m.Parent or m) or nil
+                local p = base and pkgPath(base)
+                if p and (old == nil or (valid(old[i]) and pkgPath(old[i]) == p)
+                    or variantOwned(base, p)) then
+                    return p
+                end
+            end)
+        end
+        if okB and bp then
+            change("mat%d %s -> empty (the game's mesh has no material for this slot%s)", i, bp,
+                old == nil and "; Fix look" or "")
+            if pcall(function() comp:SetMaterial(i, nil) end) then cleared = cleared + 1 end
         end
     end
     return cleared
@@ -2247,7 +2261,9 @@ end
 
 local isSkinActor                               -- defined below with the skin class list
 local WEAR_COMPS = { Body = true, CharacterMesh0 = true }
-local FORCED_FROM = {}        -- component address -> mesh it showed before a "wear" mesh replaced it
+-- Wear records, by Wear.recordKey (component address|character): what the game had on a body
+-- before a worn mesh replaced it: { path, obj, mats, snaps, names, comp, set, at, resets, gaveUp }
+local FORCED_FROM = {}
 local WORN = {}               -- character -> { path = original path of the body mesh shown, under = worn-over path, skin = bool }
 
 -- doneComps (optional): components already handled in this pass. The game's swap policy shares
@@ -2404,7 +2420,8 @@ local function applyToActor(actor, doneComps)
                             if okm and valid(m) then
                                 mats[i] = m
                                 local okS, s = pcall(Wear.snapshot, m)
-                                snaps[i] = okS and s or nil
+                                -- its name at least, to tell it from a new object at that address
+                                snaps[i] = okS and s or { name = fullPath(m) }
                             end
                         end
                         FORCED_FROM[fk] = { path = mp, obj = mname, mats = mats, snaps = snaps,
@@ -3754,8 +3771,10 @@ local function reload()
     applyAll("reload: variants.lua + selection.txt")
 end
 
--- "Fix look": ask the game to re-dress every character (as re-equipping the outfit does); the
--- spawn / assign hooks then re-apply the current picks. Recovers from any state we left behind.
+-- "Fix look": ask each character's skin component (cutscene ones excepted) to dress it again, as
+-- re-equipping the outfit does. The game re-dressed only the character it showed (PC 17 Nov: Lune,
+-- the character shown; "The Wear records stay" in Fix.look; camp and battle not seen). The spawn /
+-- assign hooks and a pass right after then re-apply the current picks to everyone.
 -- ApplyCurrentCharacterSkin takes one parameter. Its name and type are read from the function
 -- itself once. PC: "NameProperty Character Name": each component gets the name the game gave its
 -- owner when it assigned the skin (the policy hook records it), or a cutscene component's
@@ -4249,7 +4268,7 @@ end
 
 local function recheckPending(round, waitedSince)
     round = round or 1
-    if TRACE.busy() and loopTicks - (waitedSince or loopTicks) < 200 then   -- at most ~10 s
+    if TRACE.busy() and loopTicks - (waitedSince or loopTicks) < 200 then   -- at most ~12.8 s
         TRACE.st.waits = (TRACE.st.waits or 0) + 1
         local since = waitedSince or loopTicks
         later(250, function() recheckPending(round, since) end)
@@ -4988,7 +5007,8 @@ local function registerHooks()
             end)
         if ok then policyHooks = policyHooks + 1 end
     end
-    SPAWN.hookComponent()                           -- log-only probe; again after each map load
+    -- the skin component's hook (links skins to characters); again after each map load
+    SPAWN.hookComponent()
     -- After a level loads, one full pass also reaches actors that aren't skin actors (world / menu
     -- pawns showing a replaced base body), and learns their classes for the BeginPlay hook.
     pcall(RegisterLoadMapPreHook, function() if Clean.forget then Clean.forget() end end)
@@ -5002,7 +5022,8 @@ local function registerHooks()
         local wait = (os.clock() - (SPAWN.mapAt or -100) < 30) and 6000 or 3000
         SPAWN.mapAt = os.clock()
         live("map loaded: %s%s", tostring(wname or "?"), via and (" (" .. via .. ")") or "")
-        SPAWN.quietUntil = loopTicks + wait // 50   -- new skins are left to the map-load pass
+        -- new skins are left to the map-load pass
+        SPAWN.quietUntil = loopTicks + math.ceil(wait / TICK_MS)
         TRACE.clsSkip = {}
         for k in pairs(FORCED_FROM) do FORCED_FROM[k] = nil end   -- every component is new now
         Wear.bp, Wear.filled = {}, {}

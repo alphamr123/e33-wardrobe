@@ -30,6 +30,13 @@ Logs and reports:
   lines the app reads for the Game log's state (session start, passes, the on-screen table, map
   loaded, the steps the game was taking, UE4SS's start lines, the Fix-button tag), generated from
   monitor.py like the Rule lines, including what its line methods read through helper functions.
+- scripts/dump_threads.py reads two dumps in time order when the later one is given first (it
+  said the whole process was held); with equal header times it marks `SPINNING?`, not SPINNING;
+  and one clock tick of CPU while waiting in a system call in both dumps gets no mark, not BUSY.
+- scripts/collect_crash.py adds a note when the live log looks like a crash dump was being written:
+  a first WATCHDOG line a minute or more late, or none at the end although there is a crash dump
+  made after the log's session started. When the dump is older than the log's session, it says the
+  log is from a later session.
 
 Relocator:
 - The note about references the converter couldn't resolve no longer says they "exist nowhere"
@@ -47,19 +54,28 @@ Relocator:
   both its option and the shared pak, where different copies can answer), and an option that loses
   such a link names it in its notes, or in its refusal with `--strict-imports`.
 - Each run's header in relocate_console.txt, and `--version`, also name the code that ran: a short
-  fingerprint of the tools' sources (line endings don't count), since fix builds between releases
-  keep the release's number. The app shows the fingerprint it was built from, or says the code is
-  unknown.
+  fingerprint of the relocator's sources (line endings don't count), since fix builds between
+  releases keep the release's number. A run from the app writes the fingerprint the app was built
+  from in that header, or says the code is unknown.
 - Tests: a unit check that relocated paths avoid the game's own package paths, and of the
   game-package list the relocator reads for that; and unit checks, on a small synthetic package,
   that a relocated file keeps its size, that its header changes only in the relocated paths, and
   that its export and bulk data come out byte for byte.
+- Reading a .utoc whose file index has a UTF-16 name with an unpaired surrogate no longer stops
+  with a UnicodeDecodeError: the name is read as it is, as package name lists already were.
 
 Mod Mixer (repository only, not in the release download):
 - The "changed by several paks" warning compares packages by their package ID, as the game does, so
   a pak whose file list has no folders, lists only some of its files, has none, or spells a path in
   another letter case is no longer missed. A package no pak names is shown by its package ID as
   retoc list prints it.
+
+App:
+- The Mods tab says why an option lost a link, as the relocator does: the file is in neither the
+  game nor the mod, it exists but couldn't be linked (a warning: please report it), or it wasn't
+  checked. Only files on /Game/ or /Engine/ paths are named as missing. Mods prepared by an earlier
+  version keep the old wording ("a file the mod doesn't include"). The Game log no longer says a
+  filled-in texture is one the mod doesn't include.
 
 In-game menu:
 - main.lua: the propOf comment no longer gives "class still loading" as the cause of the 17 Oct
@@ -84,6 +100,25 @@ In-game menu:
   them (UE4SS #1433, fixed in 1176). Comment only.
 - tests/test_lua_switching.py: a check that alive()'s flag masks and TRACE.FLAGS / IFLAGS (the
   names the log gives) agree bit by bit; a flag added to one and not the other now fails the suite.
+- main.lua: an empty slot of a worn mesh is no longer filled from another material that took the
+  address of one the game freed while the mesh was on: the kept outfit's materials are donors only
+  while their name matches the recorded one, as Unwear already checked (the name is kept even when
+  the material's snapshot fails, and Unwear checks it then too). Tested in the mock only.
+- main.lua: when a body goes back to the game's own mesh, or in the pass after Fix look, one slot
+  whose material can't be read no longer stops the body's other empty-by-design slots from being
+  emptied; that slot is left as it is. Tested in the mock only.
+- main.lua: comments brought up to the code (the Wear record's key and fields, the skin component's
+  hook, what Fix look asks for and what the game re-dresses, the measured loop tick of about
+  63.8 ms); the map-load quiet time uses TICK_MS like the pass it waits for (same value today).
+- In-game menu and docs/USAGE.md: the Fix look help says the game may re-dress only the party
+  leader (the mod still asks for everyone).
+
+For developers:
+- Running app/e33wardrobe.spec outside PyInstaller (without a workpath) no longer leaves an
+  e33stamp_* folder in the temporary folder.
+- docs/glossary.md: the dump marks (SPINNING, HELD, BUSY, `SPINNING?`), the busy window (about
+  0.64 s) and Fix look brought up to the code, and a new entry for the code fingerprint.
+  docs/DEVELOPMENT.md: the release step renames `## Unreleased` to the version.
 
 ## 1.4.0
 
@@ -214,6 +249,8 @@ In-game menu:
   instead of one long frame: at camp it took 244-259 ms for 48 actors (17 Oct) and 283 ms for 89
   (18 Oct) in one go, a visible stutter. A character removed while the pass waits for its turn is
   skipped. In the 19 Oct session the camp pass (70 actors, 203 ms of work) logged no long frame.
+  (Note of 22 Dec 2026: none while the pass ran. The session wrote 36 hitch lines, 156 ms to 5.6 s,
+  each with 0 ms of mod work in the tick before; BeginPlay hook calls in 29 of them, up to 454 ms.)
 - A map that loads while the previous map's pass is still waiting (camp right after the world
   map) no longer gets that old pass 1-2 s after loading, before its own 6 s wait. Requests made
   just before a map load now wait for it. Found while writing the book (ch 16), not confirmed in

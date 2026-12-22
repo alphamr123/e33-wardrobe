@@ -1100,8 +1100,8 @@ local function outfitRows(rows)
     if #slots == 0 then
         rows[#rows + 1] = { label = "No outfit mods relocated yet.", lw = 1 }
         rows[#rows + 1] = { label = "Run the relocator for a mod (see the docs), then press Reload files.", lw = 1 }
-        rows[#rows + 1] = { help = "Clean: blood and dirt off every character (again: back on). Fix look: the game "
-                .. "re-dresses everyone. Both work without relocated mods.",
+        rows[#rows + 1] = { help = "Clean: blood and dirt off every character (again: back on). Fix look: asks the game "
+                .. "to dress everyone again (it may re-dress only the party leader). Both work without relocated mods.",
             b = { btn("Reload files", function() W.reload(); say("reloaded variants.lua") end), cleanBtn(), fixBtn() } }
         return
     end
@@ -1128,7 +1128,7 @@ local function outfitRows(rows)
     local who = st.filter or "everyone"
     rows[#rows + 1] = { help = "Undo goes back one change. All off / Randomize act on " .. who
             .. " (locked slots stay). Clean: blood and dirt off every character, also ones that come later (again: back on). "
-            .. "Fix look: applies your picks again (and asks the game to re-dress everyone).",
+            .. "Fix look: applies your picks again (asks the game to re-dress all; it may do only the leader).",
         b = { btn("Undo", undo, W.canUndo(), false, nil, "nothing to undo"),
               btn("All off", vanilla),
               btn("Randomize", randomize),

@@ -231,6 +231,36 @@ def main():
         ch_lone = repr(e)
     check('  a UTF-16 name with an unpaired surrogate: no error, the other links are still fixed',
           ch_lone == [('/Game/Sciel/SK_Sciel_Chic_Skin', '/Game/Sciel/SK_Sciel_Chic_skin')], ch_lone)
+    # C38 (audit-p2 3.1): the strings of a .utoc's directory index (UE FString: a negative length is
+    # UTF-16) are read like the name batches: a lone surrogate in one file name must not make
+    # read_utoc raise UnicodeDecodeError (callers expect UtocError) or lose the container's files
+    from make_fake_library import tiny_utoc
+
+    def wide_names(files, wide):
+        """tiny_utoc(files) with each index string in `wide` ({plain: UTF-16 text}) stored as UTF-16."""
+        u = tiny_utoc(files)
+        grow = 0
+        for plain, text in wide.items():
+            old = struct.pack('<i', len(plain) + 1) + plain.encode('ascii') + b'\0'
+            units = text.encode('utf-16-le', 'surrogatepass') + b'\0\0'
+            new = struct.pack('<i', -(len(units) // 2)) + units
+            assert u.count(old) == 1, plain
+            u = u.replace(old, new)
+            grow += len(new) - len(old)
+        return u[:48] + struct.pack('<I', struct.unpack_from('<I', u, 48)[0] + grow) + u[52:]   # directory index size
+    tmp38 = tempfile.mkdtemp(prefix='e33t38_')
+    try:
+        p38 = os.path.join(tmp38, 'Wide_P.utoc')
+        open(p38, 'wb').write(wide_names(['Sandfall/Content/Mod/T_A.uasset', 'Sandfall/Content/Mod/T_B.uasset'],
+                                         {'T_A.uasset': 'T_Caf\u00e9.uasset', 'T_B.uasset': 'T_B\ud800.uasset'}))
+        try:
+            got38 = sorted(e33utoc.read_utoc(p38)['files'])
+        except Exception as e:
+            got38 = repr(e)
+    finally:
+        shutil.rmtree(tmp38, ignore_errors=True)
+    check('read_utoc: UTF-16 file names in the directory index, one with a lone surrogate: read, no error (C38)',
+          got38 == ['Sandfall/Content/Mod/T_B\ud800.uasset', 'Sandfall/Content/Mod/T_Caf\u00e9.uasset'], ascii(got38))
     # the spellings the repair uses: the mod packages' own names only (PC 17 Oct audit: the game's
     # file index says Civil/Textures, its package is Civil/textures, and the mod links to the latter)
     names = e33_relocate.real_names([['/Game/A/SK_Body_skin', '/Game/B/MI_X'], ['/Game/B/mi_x', '/Game/C/T_Y']])
@@ -803,6 +833,51 @@ def main():
             stamped = repr(e)
         check("  the app's build (e33wardrobe.spec) stamps the tools' fingerprint as build_fingerprint.txt",
               stamped == fp_of(tools_dir) if fp_of else False, stamped)
+        # C40 (audit-p6b 3.4): the spec run on its own (no PyInstaller, so no workpath) wrote its stamp
+        # to a new e33stamp_* folder in TEMP and left it there; now the folder goes when the process ends
+        import subprocess
+        drv = os.path.join(tmp26, 'run_spec.py')
+        open(drv, 'w', encoding='utf-8').write(
+            'import os, sys\n'
+            'spec = sys.argv[1]\n'
+            "ns = {'SPECPATH': os.path.dirname(spec), '__file__': spec}\n"
+            "for n in ('Analysis', 'PYZ', 'EXE', 'COLLECT'):\n"
+            "    ns[n] = type(n, (), {'__init__': lambda self, *a, **k: None, 'binaries': [], 'datas': [],\n"
+            "                         'scripts': [], 'pure': []})\n"
+            "if len(sys.argv) > 2:\n"
+            "    ns['workpath'] = sys.argv[2]\n"
+            "exec(compile(open(spec, encoding='utf-8').read(), spec, 'exec'), ns)\n"
+            "print(ns['STAMP'])\n"
+            "print(open(ns['STAMP'], encoding='utf-8').read().strip())\n")
+        # the child gets a TEMP folder of its own (review r2 polish b): another run's e33stamp_* folder in the
+        # shared TEMP can't make these checks fail, and the one the spec makes must be in this folder
+        tmp40 = os.path.join(tmp26, 'temp40')
+        os.makedirs(tmp40)
+        env40 = dict(os.environ, TEMP=tmp40, TMP=tmp40, TMPDIR=tmp40)
+        stamps = lambda: sorted(d for d in os.listdir(tmp40) if d.startswith('e33stamp_'))   # noqa: E731
+        run40 = subprocess.run([sys.executable, '-I', drv, spec], capture_output=True, text=True, timeout=120, env=env40)
+        out40 = run40.stdout.splitlines()
+        work40 = os.path.dirname(os.path.dirname(out40[0])) if out40 else ''
+        left40 = bool(work40) and os.path.exists(work40)
+        check("  (C40) the spec run without PyInstaller's workpath: the stamp is written in an e33stamp_* folder in the "
+              "child's TEMP, and the folder is gone when the process ends", run40.returncode == 0 and len(out40) == 2
+              and out40[1] == fp_of(tools_dir) and os.path.basename(work40).startswith('e33stamp_')
+              and os.path.normcase(os.path.dirname(work40)) == os.path.normcase(tmp40) and not left40 and not stamps(),
+              (run40.returncode, out40, left40, stamps(), run40.stderr[-400:]))
+        if left40:
+            shutil.rmtree(work40, ignore_errors=True)
+        # review r1 P3: with PyInstaller's workpath the stamp goes there, and nothing is removed at exit
+        wp40 = os.path.join(tmp26, 'workpath40')
+        os.makedirs(wp40)
+        run40w = subprocess.run([sys.executable, '-I', drv, spec, wp40], capture_output=True, text=True, timeout=120,
+                                env=env40)
+        out40w = run40w.stdout.splitlines()
+        new40 = stamps()
+        check("  (C40) with PyInstaller's workpath: the stamp is written there, the folder is kept after the process "
+              'ends, and no e33stamp_* folder is made', run40w.returncode == 0 and len(out40w) == 2
+              and os.path.normcase(out40w[0]) == os.path.normcase(os.path.join(wp40, 'stamp', 'build_fingerprint.txt'))
+              and out40w[1] == fp_of(tools_dir) and os.path.isfile(out40w[0]) and not new40,
+              (run40w.returncode, out40w, sorted(new40), run40w.stderr[-400:]))
     except Exception as e:
         check('  the fingerprint checks run (C26b)', False, repr(e))
     finally:

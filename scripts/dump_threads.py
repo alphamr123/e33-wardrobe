@@ -11,7 +11,14 @@ first dump gets a mark:
             time between them: a busy loop (15 Oct 2026: the relimiter add-on at relimiter.addon64+0x10d1f
             in both UE4SS 1176 freezes, 6.0 s of 6 s);
   HELD      the same position, but no CPU used: suspended or stopped, not a loop;
-  BUSY      used CPU between them, but less than that, or it moved, or it sits in a system call.
+  BUSY      used CPU between them, but less than that, or it moved, or it sits in a system call;
+  (none)    in a system call in both dumps with one clock tick of CPU (1/64 s, cpu +0.016 s): Windows
+            charges thread time in whole ticks, to whichever thread runs when the clock ticks, so one tick
+            is a wake-up, not work (01:57, 15 Oct: the game thread waiting in sc=0x4 was BUSY for it).
+            Two ticks or more are BUSY. The tick is still counted as CPU used.
+The dumps can be given in either order: the earlier one by their header times is read as the first.
+With equal header times (or none) the time between them is unknown: a thread at one place that used CPU is
+SPINNING? (not judged), and when no CPU time went up and some went down, the dumps look swapped.
 A held thread looks like a spinning one by position alone: in the 16:11 pair (17 Oct) thread 2756 was
 marked SPINNING with no CPU used, while only one thread ran, the one writing a crash dump (book ch 20).
 Dumps without CPU times get the position rule only, marked "SPINNING?" (a guess). One dump gets no marks.
@@ -30,6 +37,8 @@ SYS = ('ntdll.dll', 'KERNELBASE.dll', 'kernel32.dll', 'win32u.dll', 'USER32.dll'
 WATCH = ('UE4SS.dll', 'relimiter.addon64', 'dxgi.dll', 'renodx-clairobscur_expedition33.addon64', 'dsound.dll',
          'ClairObscurFix.asi', 'RTSSHooks64.dll', 'amd_fidelityfx_framegeneration_dx12.dll',
          'amd_fidelityfx_upscaler_dx12.dll', 'sl.interposer.dll', 'libxell.dll', 'main.dll')
+# Windows' clock tick: thread CPU times are whole ticks (every CPU time in the four archived pairs of book ch 20)
+TICK = 1 / 64
 
 
 def threads(path):
@@ -68,8 +77,10 @@ def dump_time(path):
 def classify(a, b, gap=0):
     """(marks, used) for the threads of dump a, given dump b of the same freeze (None: one dump) taken gap
     seconds later. used: {tid: CPU seconds used between the dumps} for the threads that used any, a clock
-    tick too; marks: {tid: 'SPINNING', 'HELD', 'BUSY', 'SPINNING?' (no CPU times: position only) or ''}.
-    SPINNING needs half of gap or more: a thread caught twice at one place after a tick of CPU is BUSY."""
+    tick too; marks: {tid: 'SPINNING', 'HELD', 'BUSY', 'SPINNING?' (no CPU times, or gap 0: position only)
+    or ''}.
+    SPINNING needs half of gap or more: a thread caught twice at one place after a tick of CPU is BUSY,
+    except in a system call in both dumps, where one tick gives no mark (TICK)."""
     marks, used = {tid: '' for tid in a}, {}
     if b is None:
         return marks, used
@@ -85,6 +96,10 @@ def classify(a, b, gap=0):
             used[tid] = d
         if not d:
             marks[tid] = 'HELD' if same else ''
+        elif sc is not None and b[tid][2] is not None and d < 1.5 * TICK:
+            marks[tid] = ''                            # one tick while waiting: a wake-up, not work
+        elif same and gap <= 0:
+            marks[tid] = 'SPINNING?'                   # no time between the dumps to judge the CPU against
         else:
             marks[tid] = 'SPINNING' if same and d >= 0.5 * gap else 'BUSY'
     return marks, used
@@ -94,9 +109,19 @@ def main():
     if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
         print(__doc__)
         return 0 if len(sys.argv) > 1 else 2
-    a = threads(sys.argv[1])
-    b = threads(sys.argv[2]) if len(sys.argv) > 2 else None
-    gap = dump_time(sys.argv[2]) - dump_time(sys.argv[1]) if b is not None else 0
+    first, second = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else None)
+    times = [dump_time(x) for x in (first, second) if x]
+    gap = times[1] - times[0] if second and 0 not in times else 0     # 0: no header time, order unknown
+    if gap < 0:
+        # the later dump first: every CPU time would go down, and no thread would seem to have run
+        first, second, gap = second, first, -gap
+        print(f'the second dump is the earlier one by their header times: reading them in time order, '
+              f'{os.path.basename(first)} first\n')
+    elif second and gap == 0:
+        print('the dumps have the same header time (or no header time): how long passed between them is '
+              'unknown, so a thread at one place that used CPU is SPINNING? (not judged)\n')
+    a = threads(first)
+    b = threads(second) if second else None
     marks, used = classify(a, b, gap)
     for tid, (i, where, sc, frames, flags, _) in sorted(a.items(), key=lambda kv: kv[1][0]):
         mark = marks[tid] + ' ' if marks[tid] else ''
@@ -121,6 +146,7 @@ def main():
           f'their header times):')
     for tid in sorted(used, key=used.get, reverse=True)[:8]:
         print(f'  tid {tid:6} (thread {a[tid][0]}): +{used[tid]:.3f} s  {marks[tid] or "-"}')
+    down = [tid for tid in timed if b[tid][5] < a[tid][5]]
     one = next(iter(used)) if len(used) == 1 else None
     if one is not None and marks[one] == 'SPINNING':
         print(f'only one thread used CPU: tid {one}, SPINNING: a busy loop while every other thread was idle.')
@@ -128,6 +154,10 @@ def main():
         print(f'only one thread used CPU (tid {one}): the pattern of a crash dump being written (that thread '
               'writes it, the others are held meanwhile; book ch 20: dbgcore.dll on its stack), not of a freeze. '
               'HELD threads are not spinning.')
+    elif not used and down:
+        # review P1: equal or wrong header times leave a swapped pair unswapped; it is not a held process
+        print(f'no CPU time went up, and it went down for {len(down)} of {len(timed)} threads: the dumps look '
+              f'given in the wrong order, or their header times are wrong. Give the earlier dump first.')
     elif not used:
         print('no thread used CPU: the whole process was held (suspended) between the dumps.')
     return 0

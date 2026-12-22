@@ -368,7 +368,8 @@ def main():
     check('a leftover worn mesh on a skin actor goes back to the outfit\'s own mesh',
           mesh(G.SKINBODY) == CHIC + '.SK_Lune_Chic_Skin', mesh(G.SKINBODY))
 
-    # ---- Fix look: the game re-dresses everyone, then the picks are applied again
+    # ---- Fix look: the game is asked to re-dress (it does so for the character it shows), then
+    # the picks are applied again
     W.fixLook()
     G.settle()
     G.runDelayed()

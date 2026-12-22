@@ -451,6 +451,12 @@ _PLAIN_ERRORS = [
     (r'container lists no /Game packages', 'Its pak contains no game assets.'),
     (r'could not find the real path', "Some files in its pak have no folder and couldn't be placed."),
     (r'could not be extracted', "Some files couldn't be unpacked from its pak."),
+    # a --strict-imports refusal that names links to packages that exist, or unchecked ones (C9): no claim
+    # that the files are nowhere; one that names only those in neither the game nor the mod, or an older
+    # relocator's (no split), keeps that claim
+    (r'could not be resolved.*(?:that exist but|not checked)', "It links to files the relocator couldn't resolve; "
+                                                               'relocate_console.txt in Paks\\~mods\\_E33Wardrobe '
+                                                               'says which and why.'),
     (r'could not be resolved', 'It links to files that are in neither the game nor the mod.'),
     (r'could not hard-link', "Couldn't link the game's files into a work folder next to Paks. Is the game folder "
                              'read-only?'),
@@ -475,25 +481,75 @@ def plain_error(err):
     return first if first.endswith(('.', '!', '?', ')')) else first + '.'
 
 
+LINK_KINDS = ('nowhere', 'exists', 'unchecked')
+
+
+def link_kinds(r, p, n):
+    """[(kind, links)] for the n unresolved links of package p in a variant's report entry r, split by
+    cause as the relocator found it (unresolved_kinds, e33_relocate.classify_unresolved): 'nowhere'
+    (in neither the game nor the mod), 'exists' (the package exists, but retoc couldn't link it),
+    'unchecked'. [(None, n)] for a report from a relocator before that split (no unresolved_kinds)."""
+    kinds = r.get('unresolved_kinds')
+    if not kinds or not isinstance(kinds, dict):
+        return [(None, n)]
+    k = kinds.get(p) if isinstance(kinds.get(p), dict) else {}
+    out = [(key, int(k[key])) for key in LINK_KINDS if k.get(key)]
+    return out if sum(c for _k, c in out) == n else [('unchecked', n)]     # a split that doesn't add up
+
+
+def sure_names(names, links):
+    """The names from missing_names() that may be called missing for `links` links: only those under
+    /Game/ or /Engine/ (the relocator's SURE_ROOTS: a plugin path's mount is a guess, so the relocator
+    counts such a link as 'unchecked'). None when more remain than links (one link can't point to two
+    files), or when a name was left out and fewer remain than links ("2 links ... point to /Game/A"
+    would read as if both went to that one file)."""
+    roots = _t()['relocate'].SURE_ROOTS
+    names = list(names or [])
+    sure = [x for x in names if x.lower().startswith(roots)]
+    if len(sure) > links or (len(sure) < len(names) and len(sure) < links):
+        return []
+    return sure
+
+
+def _link_note(kind, n, name, texture, known):
+    """One sentence on n unresolved links of one package (option_notes). known: the missing names read
+    from the mod's files, named for the links in neither the game nor the mod."""
+    one = n == 1
+    what = ('One texture link' if one else f'{n} texture links') if texture else ('One link' if one else f'{n} links')
+    it = 'it' if one else 'them'
+    if texture:
+        after = f'the menu fills {it} in game'
+    elif kind in (None, 'nowhere'):
+        after = f'the game leaves {it} empty, as with the original mod'
+    else:
+        after = f"{'it stays' if one else 'they stay'} empty in game"
+    if kind == 'exists':
+        return (f"{what} in {name} point{'s' if one else ''} to {'a file that exists' if one else 'files that exist'} "
+                f"(in the game or the mod) but couldn't be linked when the option was prepared; {after}. "
+                'Please report this.')
+    if kind == 'unchecked':
+        return (f"{what} in {name} couldn't be resolved when the option was prepared (whether "
+                f"{'its file exists' if one else 'their files exist'} wasn't checked); {after}.")
+    known = sure_names(known, n)
+    if known:
+        shown = ', '.join(known[:2]) + (f' and {len(known) - 2} more' if len(known) > 2 else '')
+        target = shown + (', which is' if len(known) == 1 else ', which are') + ' in neither the game nor the mod'
+    elif kind is None:                          # an older relocator's report: its words
+        target = "a file the mod doesn't include"
+    else:
+        target = 'a file that is in neither the game nor the mod' if one else \
+            'files that are in neither the game nor the mod'
+    return f"{what} in {name} point{'s' if one else ''} to {target}; {after}."
+
+
 def option_notes(r, classes, names=None):
     """Plain sentences from a variant's report entry. names: {package: [missing package paths]}
     when they could be read from the mod's files (missing_names())."""
     out = []
     for p, n in sorted((r.get('unresolved') or {}).items()):
-        name = leaf(p)
-        one = n == 1
-        known = list((names or {}).get(p) or [])
-        if known:
-            shown = ', '.join(known[:2]) + (f' and {len(known) - 2} more' if len(known) > 2 else '')
-            target = shown + (', which is' if len(known) == 1 else ', which are') + ' in neither the game nor the mod'
-        else:
-            target = "a file the mod doesn't include"
-        if _cls(classes.get(p)).startswith('Material'):
-            out.append(f"{'One texture link' if one else f'{n} texture links'} in {name} point{'s' if one else ''} to "
-                       f"{target}; the menu fills {'it' if one else 'them'} in game.")
-        else:
-            out.append(f"{'One link' if one else f'{n} links'} in {name} point{'s' if one else ''} to {target}; "
-                       f"the game leaves {'it' if one else 'them'} empty, as with the original mod.")
+        texture = _cls(classes.get(p)).startswith('Material')
+        for kind, c in link_kinds(r, p, n):
+            out.append(_link_note(kind, c, leaf(p), texture, list((names or {}).get(p) or [])))
     for n in r.get('notes') or []:
         if "using the game's Skeleton" in n:
             out.append("Uses the game's skeleton, so animations keep working.")
@@ -508,6 +564,43 @@ def option_notes(r, classes, names=None):
         if x not in seen:
             seen.append(x)
     return seen
+
+
+_MOD_LINK_NOTES = (           # (kind, text); {n}: 'N option(s)', {link}: links/link, {was}, {has}, {opts}
+    (None, "{n} {link} to files the mod doesn't include: {opts}."),
+    ('nowhere', '{n} {link} to files that are in neither the game nor the mod: {opts}.'),
+    ('exists', "{n} {link} to files that exist (in the game or the mod) but couldn't be linked when {was} prepared: "
+               '{opts}. Please report this.'),
+    ('unchecked', "{n} {has} links that couldn't be resolved when {was} prepared (whether the files exist wasn't "
+                  'checked): {opts}.'),
+)
+
+
+def unresolved_mod_notes(opts, multi_rows):
+    """The mod's notes on its options' unresolved links: one per kind (link_kinds), naming the options,
+    with each option's packages and links in items. opts: [(row label, option label, its 'missing'
+    entries, its report entry)]."""
+    notes = []
+    for kind, text in _MOD_LINK_NOTES:
+        hit, items = [], []
+        for rl, ol, miss, r in opts:
+            where = []
+            for m in miss:
+                c = sum(x for k, x in link_kinds(r, m['in'], m['links']) if k == kind)
+                if c:
+                    shown = sure_names(m['names'], c) if kind in (None, 'nowhere') else []
+                    where.append(f"{m['name']}: {plural(c, 'link')}" + (f" to {few(shown, 2)}" if shown else ''))
+            if where:
+                hit.append((rl, ol))
+                items.append(f"{opt_name(rl, ol, multi_rows)} ({'; '.join(where)})")
+        if hit:
+            one = len(hit) == 1
+            # 'exists' is a warning: the prepared option may lack what the original mod shows, and the player
+            # is asked to report it; the others are empty with the original mod too, or unknown
+            notes.append({'level': 'warn' if kind == 'exists' else 'info', 'text': text.format(
+                n=plural(len(hit), 'option'), link='links' if one else 'link', was='it was' if one else 'they were',
+                has='has' if one else 'have', opts=name_list(hit, multi_rows)), 'items': items, 'what': 'options'})
+    return notes
 
 
 _DATA_CACHE = {}
@@ -714,7 +807,7 @@ class View:
 
         rows, chars_all, replaces, mod_swatches, skin_swatches, skin_images = [], [], [], [], [], []
         n_opts = n_failed = 0
-        unresolved_opts = []            # (row label, option label, {package: links})
+        unresolved_opts = []            # (row label, option label, its 'missing' entries, its report entry)
         names_cache = {}                # missing_names(): the mod's own packages, listed once
         tex_body = 0
         has_body = False
@@ -790,7 +883,7 @@ class View:
                             'found_in': [x for x in (self.find_package(nm, mod_id) for nm in found.get(p) or []) if x]}
                            for p, n in sorted(unresolved.items())]
                 if unresolved and not guessed:
-                    unresolved_opts.append((label, shown, missing))
+                    unresolved_opts.append((label, shown, missing, r))
                 options.append({'id': vid, 'label': shown, 'changes': changes_summary(classes),
                                 'textures': texture_summary(classes, outfit_mod, guessed), 'tags': tags, 'swatch': swatch,
                                 'ok': ok, 'error': error, 'notes': notes,
@@ -835,18 +928,7 @@ class View:
                           'items': [opt_name(rl, ol, multi_rows) for rl, ol in bad], 'what': 'options'})
         if missing_outputs and not disabled:
             notes.append({'level': 'warn', 'text': 'Some prepared files are missing. Use Tools, Check & repair.'})
-        if unresolved_opts:
-            n = len(unresolved_opts)
-            items = []
-            for rl, ol, miss in unresolved_opts:
-                where = '; '.join(
-                    f"{m['name']}: {plural(m['links'], 'link')}" + (f" to {few(m['names'], 2)}" if m['names'] else '')
-                    for m in miss)
-                items.append(f'{opt_name(rl, ol, multi_rows)} ({where})')
-            notes.append({'level': 'info', 'text': f"{plural(n, 'option')} {'links' if n == 1 else 'link'} to files the "
-                                                   f"mod doesn't include: "
-                                                   f"{name_list([(rl, ol) for rl, ol, _m in unresolved_opts], multi_rows)}.",
-                          'items': items, 'what': 'options'})
+        notes += unresolved_mod_notes(unresolved_opts, multi_rows)
         if folder:
             for part in _t()['rules'].extra_parts(folder):
                 notes.append({'level': 'info', 'text': f'Also has a {part} part. Install that part by hand, as the '

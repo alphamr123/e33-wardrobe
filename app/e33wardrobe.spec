@@ -2,7 +2,9 @@
 # .github/workflows/build-app.yml:   pyinstaller --noconfirm app/e33wardrobe.spec
 # Needs bin/retoc.exe, bin/7z.exe and bin/7z.dll in the repository root first (the workflow
 # downloads / copies them; they are not committed).
+import atexit
 import os
+import shutil
 import sys
 import tempfile
 
@@ -13,7 +15,11 @@ TOOLS = os.path.join(ROOT, 'tools')
 # fingerprint of the sources it is built from (e33common.code_fingerprint) as build_fingerprint.txt.
 sys.path.insert(0, TOOLS)
 import e33common  # noqa: E402
-_stamp_dir = os.path.join(globals().get('workpath') or tempfile.mkdtemp(prefix='e33stamp_'), 'stamp')
+_work = globals().get('workpath')
+if not _work:   # the spec run on its own, not by PyInstaller: a temp folder, removed when the process ends
+    _work = tempfile.mkdtemp(prefix='e33stamp_')
+    atexit.register(shutil.rmtree, _work, True)
+_stamp_dir = os.path.join(_work, 'stamp')
 os.makedirs(_stamp_dir, exist_ok=True)
 STAMP = os.path.join(_stamp_dir, 'build_fingerprint.txt')
 with open(STAMP, 'w', encoding='utf-8') as _f:

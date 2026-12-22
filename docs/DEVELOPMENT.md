@@ -180,7 +180,7 @@ sides and the tests in the same commit.
 1. Set the version in `tools/e33common.py` (`VERSION`) and `main.lua` (`local VERSION`); they must
    match. Between releases VERSION stays as it is; a fix build is identified by its code fingerprint
    (`python tools/e33_relocate.py --version`, also in each `relocate_console.txt` header).
-2. Add a `CHANGELOG.md` entry.
+2. In `CHANGELOG.md`, rename `## Unreleased` to `## <version>` and start a new, empty `## Unreleased`.
 3. `python tests/run_suites.py` (with the fixtures if you have them).
 4. `python scripts/build_release.py` writes `dist/E33Wardrobe-Lua-<version>.zip` (the UE4SS mod,
    root `E33Wardrobe/`, without `variants.lua`) and `dist/E33Wardrobe-Tools-<version>.zip`.

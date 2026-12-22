@@ -298,6 +298,11 @@ try:
           p and p['level'] == 'info' and 'Sciel_Body_Color' in p['detail'] and "the mod's own" in p['detail']
           and 'automatically' in p['detail'], p)
     check('  the same fill on two actors in one pass counts once', p and p['count'] == 1, p and p['count'])
+    check("  (C32 review) its words claim no cause: the texture is missing in game, the option's notes may say why "
+          "(any lost link, or one empty in the original mod too), never \"the mod doesn't include\"",
+          p and p['detail'].startswith("The outfit mod's material has no Color_MAIN texture in game; the option's notes "
+                                       'in the Mods tab may say why. It was filled in automatically with Sciel_Body_Color')
+          and "doesn't include" not in p['detail'], p and p['detail'])
     g.live(150, "  change BP_GameMenu_Lune_C_9 [Lune].Body: mat0 texture Normal_MAIN: empty (the mod's material points "
                 "at a texture it doesn't have) -> /Game/Characters/Heros/Lune/ZW99/Lune_Body_N (what the body showed before)")
     g.live(150, 'pass (Lune Outfit Options: Variants = 843 Clea: Shorter Skirt): 4 change(s)')

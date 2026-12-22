@@ -205,7 +205,8 @@
     const colours = ['black', 'white', 'crimson', 'navy', 'emerald', 'plum', 'sand', 'ivory', 'slate', 'rose', 'teal',
       'amber', 'olive', 'charcoal', 'lilac', 'copper', 'mint', 'burgundy', 'cobalt', 'pearl', 'smoke', 'gold'];
     const name = c => c[0].toUpperCase() + c.slice(1);
-    // texture-only colour options: no swatch saved and no sizes recorded (an earlier build)
+    // texture-only colour options: no swatch saved and no sizes recorded (an earlier build: its report has no
+    // unresolved_kinds, so its link note keeps the older wording)
     const luneColor = colours.slice(0, 9).map((c, i) => opt(`${i < 2 ? 'Lace dress' : 'Plain dress'}: ${name(c)}`, null,
       i < 2 ? '6 textures' : '4 textures', 'Outfit (size ?)', [], { _tex: i < 2 ? 6 : 4, _nosize: true, _texmiss: i === 0,
         notes: i === 0 ? ["One texture link in MI_Body_Lune-alt points to a file the mod doesn't include; the menu fills it in game."] : [] }));
@@ -213,7 +214,9 @@
       opt(`Lace dress: ${v}`, ['plum', 'navy', 'teal', 'charcoal'][i], 'Outfit mesh, 2 materials, 4 textures, Blueprint',
         'Body 2K, outfit 2K', ['physics'], { kind: 'lace', _bp: 'BP_CharacterSkin_ScielOutfit_Chic',
           notes: ["One link in BP_CharacterSkin_ScielOutfit_Chic points to /Game/Characters/Sciel/Chic/MI_Chic_Trim_Old, which is in neither the game nor the mod; the game leaves it empty, as with the original mod."] }));
-    const scielColor = colours.slice(10, 21).map((c, i) => opt(name(c), c, i < 4 ? 'Outfit mesh, 1 material' : '1 material', 'Outfit 2K', [], { kind: i % 2 ? 'weave' : 'stripe' }));
+    // Amber: a link to a package that exists, which retoc couldn't link (the relocator's 'exists' kind)
+    const scielColor = colours.slice(10, 21).map((c, i) => opt(name(c), c, i < 4 ? 'Outfit mesh, 1 material' : '1 material', 'Outfit 2K', [], { kind: i % 2 ? 'weave' : 'stripe',
+      _exmiss: i === 1, notes: i === 1 ? ["One link in SK_Sciel_Chic_Amber points to a file that exists (in the game or the mod) but couldn't be linked when the option was prepared; it stays empty in game. Please report this."] : [] }));
     scielColor[9] = opt('Pearl', null, '', '', [], { ok: false, error: 'Its files hold no outfit mesh or textures.' });
     scielColor[10] = opt('Smoke', null, '', '', [], { ok: false, error: 'Its files hold no outfit mesh or textures.' });
     const missing = scielOpts.map(o => `Sciel outfit \u00b7 ${o.label} (BP_CharacterSkin_ScielOutfit_Chic: 1 link to /Game/Characters/Sciel/Chic/MI_Chic_Trim_Old)`);
@@ -233,8 +236,12 @@
       notes: [
         { level: 'warn', text: "2 of 24 options couldn't be prepared and aren't in the menu: Sciel color \u00b7 Pearl and Sciel color \u00b7 Smoke.",
           items: ['Sciel color \u00b7 Pearl', 'Sciel color \u00b7 Smoke'], what: 'options' },
-        { level: 'info', text: "4 options link to files the mod doesn't include: Sciel outfit \u00b7 Lace dress: sleeveless, barefoot, Sciel outfit \u00b7 Lace dress: sleeveless, boots, Sciel outfit \u00b7 Lace dress: sleeves, barefoot and 1 more.",
+        { level: 'info', text: "1 option links to files the mod doesn't include: Lune color \u00b7 Lace dress: Black.",
+          items: ['Lune color \u00b7 Lace dress: Black (MI_Body_Lune-alt: 1 link)'], what: 'options' },
+        { level: 'info', text: "4 options link to files that are in neither the game nor the mod: Sciel outfit \u00b7 Lace dress: sleeveless, barefoot, Sciel outfit \u00b7 Lace dress: sleeveless, boots, Sciel outfit \u00b7 Lace dress: sleeves, barefoot and 1 more.",
           items: missing, what: 'options' },
+        { level: 'warn', text: "1 option links to files that exist (in the game or the mod) but couldn't be linked when it was prepared: Sciel color \u00b7 Amber. Please report this.",
+          items: ['Sciel color \u00b7 Amber (SK_Sciel_Chic_Amber: 1 link)'], what: 'options' },
         { level: 'warn', text: '"Chic Variants Old" has 3 of this mod\'s new files (T_Chic_Trim_D, T_Chic_Trim_N and MI_Chic_Trim). Only one copy of each loads in game. If one mod is an older download of the other, keep only one in the library; if they are different mods, one may use the other\'s copy and look wrong.',
           items: ['/Game/Characters/Sciel/Chic/MI_Chic_Trim', '/Game/Characters/Sciel/Chic/T_Chic_Trim_D', '/Game/Characters/Sciel/Chic/T_Chic_Trim_N'], what: 'files',
           compare: 'Chic Variants Old' },
@@ -302,8 +309,9 @@
         found_in: [{ mod: 'Chic Variants Old', option: 'Chic Variants Old/Lace dress/Trim', label: 'Trim',
           package: '/Game/Characters/Sciel/Chic/MI_Chic_Trim_Old' }] }] : [];
       if (o._texmiss) o.missing.push({ in: '/Game/Characters/Lune/Body/MI_Body_Lune-alt', name: 'MI_Body_Lune-alt', links: 1, texture: true, names: [], found_in: [] });
+      if (o._exmiss) o.missing.push({ in: '/Game/Characters/Sciel/Chic/SK_Sciel_Chic_Amber', name: 'SK_Sciel_Chic_Amber', links: 1, texture: false, names: [], found_in: [] });
       o.rules = [];
-      delete o._tex; delete o._nosize; delete o._bp; delete o._texmiss;
+      delete o._tex; delete o._nosize; delete o._bp; delete o._texmiss; delete o._exmiss;
     }));
     if (d.skin.has) d.skin.images = skin.length ? skin : d.skin.swatches.map((s, i) => ({ ref: '', name: `T_Body_${i + 1}`, path: '', kind: 'Body', width: 2048, height: 2048, format: 'BC7', swatch: s }));
     d.overlaps.forEach(o => { if (!o.files) o.files = ['/Game/Characters/Heros/Lune/Body/T_Lune_Body_BaseColor']; });

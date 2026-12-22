@@ -85,7 +85,9 @@ Select a mod to see:
   see its textures (name, size, format) and **Show N files**, the game paths it changes;
 - **Skin**: whether it brings its own body textures;
 - **Notes**: things worth knowing. They name the options and files: for example which options link
-  to a file the mod doesn't include, and which file that is when the mod's paks still name it.
+  to files that are in neither the game nor the mod (and which files, when the mod's paks still name
+  them), or to files that exist but couldn't be linked when the option was prepared (please report
+  those). Mods prepared by an earlier version say "a file the mod doesn't include" for all of these.
   **Show N options** / **Show N files** opens the full list;
 - **Overlaps**: other mods that change the same things, with the files. In game, the one picked
   last shows.
@@ -115,7 +117,8 @@ in the library are never changed. After a fix, press **Reload** in the in-game m
 - **Edit rows...** (details, right-click): rename rows and options, make a new row, move options to
   another row, change the order, hide options. Hidden options are still prepared; the menu just
   doesn't list them. **Reset all** goes back to the rows the mod comes with.
-- **Choose texture...**: when a mod's material points at a texture the mod doesn't include, pick
+- **Choose texture...**: when a texture link in a mod's material stays empty (the texture is in
+  neither the game nor the mod, or it couldn't be linked when the option was prepared), pick
   which texture fills it (one of the option's textures, or the game's own). The button is on the
   option in the details, and on the Game log problem "Filled in a missing texture".
 - **Choose material...**: when a mod's mesh leaves a material slot empty, pick what it shows: the
@@ -174,6 +177,7 @@ the running game. Switch it off in Setup ("Follow the game's logs while it runs"
 | `%APPDATA%\E33Wardrobe\` | The app's settings |
 | `Sandfall\Content\Paks_ModLibrary\` | Your mods as downloaded |
 | `Paks\~mods\_E33Wardrobe\` | Prepared mods (what the game loads) |
+| `Paks\~mods\_E33Wardrobe\relocate_console.txt` | What the relocator printed, each run added at the end: why an option couldn't be prepared |
 | `ue4ss\Mods\E33Wardrobe\` | The in-game menu, its settings, logs and `report.txt` |
 | `ue4ss\Mods\E33Wardrobe\fixes.json`, `bundles\` | Your fixes (disabled mods, row edits, rules, bundled files) |
 | `Sandfall\Content\E33Wardrobe_Disabled\` | Prepared files of disabled mods |

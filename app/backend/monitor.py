@@ -344,8 +344,8 @@ RULES = [
     Rule('live', 'empty (the mod', r'^change \S+ \[(?P<char>[^\]]*)\]\.\S+: mat\d+ texture (?P<param>.+?): empty '
          r"\(the mod's material points at a texture it doesn't have\) -> (?P<tex>\S+)(?: \((?P<src>[^)]*)\))?",
          'info', 'Filled in a missing texture for {char}',
-         "The outfit mod's material points at a {param} texture the mod doesn't include. "
-         'It was filled in automatically with {texleaf}{srcnote}.{whonote}',
+         "The outfit mod's material has no {param} texture in game; the option's notes in the Mods tab may say "
+         'why. It was filled in automatically with {texleaf}{srcnote}.{whonote}',
          '', 'empty-texture:{char}:{param}:{texleaf}', attrib=True),
     # A worn mod mesh with empty material slots (the game's skin Blueprint would fill them; Wear
     # cleared that): the menu fills the slot with the body's material, or can't.

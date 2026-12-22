@@ -107,6 +107,141 @@ def mark_of(out, tid):
     return None
 
 
+# collect_crash's notes when the live log looks like a crash dump was being written (audit-p6a 3.3, C39)
+LATE_NOTE = 'probably because every thread was held'
+NONE_NOTE = 'though there is a crash dump made after this session started'
+LATER_NOTE = 'the log is from a later session'
+# 2026-10-17_1615_crash\live_log.txt #1 and #2561-#2604, shortened: the watchdog wrote first at 338 s
+LATE_LOG = ['15:25:27 #1 session start 2026-10-17 15:25:27',
+            '16:09:37 #2561   change BP_Character_Lune [Lune].Body: mesh a -> b',
+            '16:15:15 #2562 WATCHDOG: the game thread has not run for 338 s; mod state: idle (since 16:09:37)',
+            '16:15:15 #2563 WATCHDOG: last mod step: skin class check',
+            '16:15:15 #2603   step     -1 ms: skin class check (x120)',
+            '16:15:30 #2604 WATCHDOG: the game thread has not run for 353 s; mod state: idle (since 16:09:37)']
+D1609 = 'crash_2026_10_17_16_09_37.6.dmp'
+D2151 = 'crash_2026_10_17_21_51_10.1.dmp'
+# 2026-11-02_2305_crash (review S1): the dump is from 23:05:43, live_log.txt from the session of 3 Nov 01:08:23
+D2305 = 'crash_2026_11_02_23_05_43.1.dmp'
+LATER_LOG = ['01:08:23 #1 session start 2026-11-03 01:08:23', '01:08:23 #2 report: start',
+             '01:20:00 #3 change BP_Character_Camp_Lune [Lune].Body: mesh a -> b']
+# its live_log_previous.txt: also later than the dump (review r2 Q2)
+PREV_LATER = ['23:07:16 #1 session start 2026-11-02 23:07:16', '23:07:16 #2 report: start']
+
+
+def dump_sign_checks(check, tmp, cc, long_stall, went_on):
+    """collect_crash.dump_sign (book ch 20, Exercise 5's closing remark): a first WATCHDOG line minutes late
+    (338 s at 16:09) or none at all though there is a crash dump of the same session (21:51) looks like a crash
+    dump being written. The summary printed the block without saying so. Both notes are guesses and say so.
+    Review S1: a log from a later session than the dump (2026-11-02_2305_crash) says nothing about the crash."""
+    sign = getattr(cc, 'dump_sign', None)                  # (before the fix there was none)
+    s = sign(LATE_LOG, D1609) if sign else None
+    check('crash dump note: a first WATCHDOG line 338 s late, probably a crash dump being written (said as a guess)',
+          s is not None and LATE_NOTE in s and '338 s' in s and 'probably' in s and LATER_NOTE not in s, s)
+    s = sign(LATE_LOG, None) if sign else None
+    check('  also when no dump was found (the late line is the sign itself)', s is not None and LATE_NOTE in s, s)
+    edge = {}
+    for n in (59, 60):
+        log = list(LATE_LOG[:5])
+        log[2] = log[2].replace('338', str(n))
+        edge[n] = sign(log, D1609) if sign else 'x'
+    check('  from 60 s on: 59 s gives no note, 60 s does', edge[59] is None and edge[60] is not None, edge)
+    s = sign(long_stall, D1609) if sign else 'x'
+    check('  a stall whose first line came on time (6 s) gets none, though its repeats say 23-83 s', s is None, s)
+    s = sign(went_on, D2151) if sign else None
+    check('  a crash dump made after the log\'s session start and a log that doesn\'t end in a stall (21:51): '
+          'said, as a guess',
+          s is not None and NONE_NOTE in s and 'probably' in s and 'If the game looked frozen' in s
+          and LATER_NOTE not in s, s)
+    s = sign(went_on, None) if sign else 'x'
+    check('  no stall at the end and no dump: no note', s is None, s)
+    # review S1: the dump and the log must be of one session, by the crash time in the dump's name and the log's
+    # "session start" line; when either is missing, no claim either way
+    s = sign(LATER_LOG, D2305) if sign else None
+    check('  a dump older than the log\'s session start (23:05 vs 3 Nov 01:08): no dump-writing note, the log is '
+          'said to be from a later session',
+          s is not None and LATER_NOTE in s and NONE_NOTE not in s and '2026-11-02 23:05:43' in s
+          and '2026-11-03 01:08:23' in s, s)
+    # review r2 Q2: live_log_previous.txt is named only when it was collected, and never as the crash's session
+    # when it is later than the dump too
+    check('  with no live_log_previous.txt collected, the line doesn\'t name it',
+          s is not None and 'live_log_previous' not in s, s)
+    s = sign(LATER_LOG, D2305, PREV_LATER) if sign else None
+    check('  live_log_previous.txt later than the dump too (23:05): neither collected log is the crash\'s session',
+          s is not None and 'neither collected log' in s and 'is the session before it' not in s, s)
+    s = sign(LATER_LOG, D2305, ['22:00:00 #1 session start 2026-11-02 22:00:00']) if sign else None
+    check('  live_log_previous.txt from before the dump: named as the session before it, no "neither"',
+          s is not None and 'live_log_previous.txt, collected too, is the session before it' in s
+          and 'neither' not in s, s)
+    s = sign(went_on[1:], D2151) if sign else 'x'
+    check('  a log with no "session start" line: no claim (no note)', s is None, s)
+    s = sign(went_on, os.path.join('Saved', 'Crashes', 'UE-x', 'UEMinidump.dmp')) if sign else 'x'
+    check('  a dump with no time in its name (the engine\'s UEMinidump.dmp): no claim (no note)', s is None, s)
+    edge = {t: sign(went_on, f'crash_2026_10_17_20_25_{t}.1.dmp') if sign else 'x' for t in ('20', '21')}
+    check('  a dump one second before the session start is older; one in its first second is of this session',
+          edge['20'] is not None and LATER_NOTE in edge['20'] and edge['21'] is not None and NONE_NOTE in edge['21'],
+          edge)
+    s = sign(LATE_LOG, 'crash_2026_10_17_15_00_00.1.dmp') if sign else None
+    check('  a later session\'s log that ends in a late stall keeps the late note (it reads the log only), and '
+          'says the log is from a later session than the dump',
+          s is not None and LATE_NOTE in s and LATER_NOTE in s, s)
+    # wired into main(): collect_crash on a game folder with no dump, then with one, then with an older dump
+    win64 = os.path.join(tmp, 'Win64b')
+    mod = os.path.join(win64, 'ue4ss', 'Mods', 'E33Wardrobe')
+    os.makedirs(mod)
+
+    def log(lines):
+        with open(os.path.join(mod, 'live_log.txt'), 'w', encoding='utf-8', newline='\n') as f:
+            f.write('\n'.join(lines) + '\n')
+
+    def run():
+        return subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'collect_crash.py'), '--win64', win64,
+                               '--out', os.path.join(tmp, 'reports_b'), '--no-analyze'],
+                              capture_output=True, text=True, encoding='utf-8')
+    log(went_on)
+    p = run()
+    check('  collect_crash with no dump and no stall at the end: no note',
+          p.returncode == 0 and 'no crash dump found' in p.stdout and NONE_NOTE not in p.stdout
+          and LATE_NOTE not in p.stdout and LATER_NOTE not in p.stdout,
+          (p.returncode, p.stdout[-400:], p.stderr[-300:]))
+    open(os.path.join(win64, 'ue4ss', D2151), 'wb').write(b'MDMP')
+    p = run()
+    check('  with a crash dump of this session (moved): the no-watchdog note after the log\'s last lines',
+          p.returncode == 0 and NONE_NOTE in p.stdout
+          and p.stdout.index(NONE_NOTE) > p.stdout.index('change camp 9'), (p.returncode, p.stdout[-500:]))
+    log(LATER_LOG)
+    open(os.path.join(win64, 'ue4ss', D2305), 'wb').write(b'MDMP')
+    p = run()
+    check('  with the 23:05 dump and a log of 3 Nov 01:08: the later-session line, no dump-writing note',
+          p.returncode == 0 and LATER_NOTE in p.stdout and NONE_NOTE not in p.stdout
+          and 'live_log_previous' not in p.stdout, (p.returncode, p.stdout[-500:]))
+    with open(os.path.join(mod, 'live_log_previous.txt'), 'w', encoding='utf-8', newline='\n') as f:
+        f.write('\n'.join(PREV_LATER) + '\n')
+    open(os.path.join(win64, 'ue4ss', D2305), 'wb').write(b'MDMP')
+    p = run()
+    check('  and with a collected live_log_previous.txt later than the dump too: neither log is the crash\'s',
+          p.returncode == 0 and 'neither collected log' in p.stdout and NONE_NOTE not in p.stdout,
+          (p.returncode, p.stdout[-500:]))
+    # review P5: only a dump still open by the game is said already; a move that fails otherwise (a full disk)
+    # says nothing about a dump being written, so the note stays
+    import contextlib
+    import io
+    log(went_on)
+    open(os.path.join(win64, 'ue4ss', D2151), 'wb').write(b'MDMP')
+
+    def full(src, dst):
+        raise OSError(28, 'No space left on device')
+    move, shutil.move = shutil.move, full
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = cc.main(['--win64', win64, '--out', os.path.join(tmp, 'reports_c'), '--no-analyze'])
+    finally:
+        shutil.move = move
+    out = buf.getvalue()
+    check('  a move that fails for another reason (a full disk): exit 3, and the no-watchdog note is still given',
+          rc == 3 and 'could not move the crash dump' in out and NONE_NOTE in out, (rc, out[-500:]))
+
+
 def main():
     fails = 0
 
@@ -146,6 +281,8 @@ def main():
           {'UE4SS.log', 'live_log.txt', 'settings.txt', 'ReShade.log'} <= set(got), got)
     check('  and the stall the log ends in is shown, with the mod\'s last steps after the WATCHDOG line',
           'components: property Face' in p.stdout and 'WATCHDOG' in p.stdout, p.stdout[-400:])
+    check('  its first WATCHDOG line came on time (6 s): no crash-dump note',
+          LATE_NOTE not in p.stdout and NONE_NOTE not in p.stdout, p.stdout[-400:])
     # book ch 20: the excerpt was the region around the last WATCHDOG line, wherever it was
     sys.path.insert(0, os.path.join(ROOT, 'scripts'))
     import collect_crash as cc
@@ -159,7 +296,8 @@ def main():
     check('end of log, a long stall: its first WATCHDOG line, all its steps, and the last repeat',
           block[0].endswith('(since 16:09:37)') and '6 s' in block[0] and sum(' step ' in x for x in block) == 40
           and block[-1] == long_stall[-1] and len(block) == 43, (what, block[:3], block[-2:], len(block)))
-    went_on = ['21:11:10 #50 WATCHDOG: the game thread has not run for 7 s; mod state: idle (since 21:11:03)',
+    went_on = ['20:25:21 #1 session start 2026-10-17 20:25:21',
+               '21:11:10 #50 WATCHDOG: the game thread has not run for 7 s; mod state: idle (since 21:11:03)',
                '21:11:10 #51 WATCHDOG: last mod step: idle',
                '21:11:12 #52 WATCHDOG: the game thread ran again after 9 s',
                '21:11:13 #53 stats (60 s): 2 looks'] + [f'21:51:{k:02d} #{60 + k} change camp {k}' for k in range(10)]
@@ -176,6 +314,8 @@ def main():
         import ctypes
         busy = os.path.join(win64, 'ue4ss', 'crash_2026_10_17_16_09_37.6.dmp')
         open(busy, 'wb').write(b'MDMP busy')
+        with open(os.path.join(mod, 'live_log.txt'), 'w', encoding='utf-8', newline='\n') as f:
+            f.write('\n'.join(LATE_LOG) + '\n')                # 16:09: the watchdog wrote first at 338 s
         k32 = ctypes.WinDLL('kernel32', use_last_error=True)
         k32.CreateFileW.restype = ctypes.c_void_p
         h = k32.CreateFileW(busy, 0x80000000, 0, None, 3, 0x80, None)   # GENERIC_READ, no sharing, OPEN_EXISTING
@@ -188,6 +328,8 @@ def main():
               p.returncode == 3 and 'Traceback' not in p.stderr and 'still open by the game' in p.stdout
               and 'run this again once the game has closed' in p.stdout and os.path.exists(busy),
               (p.returncode, p.stdout[-300:], p.stderr[-300:]))
+        check('  with a late first WATCHDOG line too: no second note, "still open by the game" says it',
+              LATE_NOTE not in p.stdout and NONE_NOTE not in p.stdout, p.stdout[-400:])
         # PC 17 Oct 16:09: the dump grew for minutes, so its file time moved, and the second run made a
         # second folder (16:15) beside the first one (16:10). The crash time in its name doesn't move.
         before = set(os.listdir(out))
@@ -200,6 +342,8 @@ def main():
         check('  run again after the dump grew: the dump joins the first run\'s folder, no second folder',
               p.returncode == 0 and not made and os.path.isfile(os.path.join(one, os.path.basename(busy)))
               and os.path.isfile(os.path.join(one, 'UE4SS.log')), (p.returncode, sorted(os.listdir(out)), made))
+        check('  and the dump moved, the late first WATCHDOG line (338 s) is said to be a crash dump being written',
+              LATE_NOTE in p.stdout and '338 s' in p.stdout, p.stdout[-500:])
     else:
         print('SKIP locked dump check: Windows only')
     # privacy (book ch 20): the minidump package logs a traceback when it can't read a dump's PEB, which
@@ -287,6 +431,7 @@ def main():
           redact(r'C:\Games\Win64\ue4ss\Mods', user='ue4ss') == r'C:\Games\Win64\ue4ss\Mods')
     check('  a one-letter user name is not replaced outside Users\\ (it would hit every one-letter folder)',
           redact(r'C:\a\b\c.py', user='a') == r'C:\a\b\c.py')
+    dump_sign_checks(check, tmp, cc, long_stall, went_on)
     dump_threads_checks(check, tmp)
     analyze_dump_checks(check, tmp)
     shutil.rmtree(tmp, ignore_errors=True)
@@ -418,6 +563,20 @@ def dump_threads_checks(check, tmp):
           gh is not None and gh[0] == {9: 'SPINNING', 10: 'BUSY'}, gh)
     check('  a thread whose CPU time went down (its id went to a new thread) is not called HELD',
           got is not None and got[0].get(7) == 'SPINNING?' and 7 not in got[1], got)
+    # audit-p6a 3.2 (C33 b): at 01:57 (15 Oct) the game thread, waiting in sc=0x4 in both dumps, was BUSY for
+    # one clock tick. Windows charges thread time in whole ticks of 1/64 s (every CPU time in the four pairs)
+    wa = {30: (0, 'ntdll.dll+0x14', 52, [], [], 1.0), 31: (1, 'ntdll.dll+0x14', 52, [], [], 1.0),
+          32: (2, 'ntdll.dll+0x24', 4, [], [], 1.0), 33: (3, 'ntdll.dll+0x14', 52, [], [], 1.0),
+          34: (4, 'X+0x90', None, [], [], 1.0)}
+    wb = {30: (0, 'ntdll.dll+0x14', 52, [], [], 1.015625), 31: (1, 'ntdll.dll+0x14', 52, [], [], 1.03125),
+          32: (2, 'ntdll.dll+0x34', 6, [], [], 1.015625), 33: (3, 'X+0x80', None, [], [], 1.015625),
+          34: (4, 'ntdll.dll+0x14', 52, [], [], 1.015625)}
+    gw = classify(wa, wb, 6) if classify else None
+    check('  in a system call in both dumps, one clock tick gives no mark (a wake-up, not work); two ticks are '
+          'BUSY, and so is a tick outside a system call in either dump; the CPU is still counted',
+          gw is not None and gw[0] == {30: '', 31: 'BUSY', 32: '', 33: 'BUSY', 34: 'BUSY'}
+          and set(gw[1]) == {30, 31, 32, 33, 34},
+          gw)
     nocpu = lambda d: {k: v[:5] + (None,) for k, v in d.items()}   # noqa: E731
     got = classify(nocpu(a), nocpu(b), 6) if classify else None
     check('  dumps without CPU times: the position rule stays, marked as a guess (SPINNING?)',
@@ -439,7 +598,8 @@ def dump_threads_checks(check, tmp):
     non = [(10, 0x1000, 0.0), (11, 0x2000, 1.0), (12, 0x3100, 2.0), (13, 0x4100, 0.5), (15, 0x6000, 0.0)]
     for name, ts, info, stamp in (('a', one, True, 1000), ('b', two, True, 1006), ('w', wrt, True, 1006),
                                   ('s', spn, True, 1006), ('z', non, True, 1006),
-                                  ('an', one, False, 1000), ('bn', two, False, 1006)):
+                                  ('an', one, False, 1000), ('bn', two, False, 1006), ('be', two, True, 1000),
+                                  ('b0', two, True, 0)):
         fake_dump(os.path.join(d, name + '.dmp'), threads=ts, cpu=info, stamp=stamp)
 
     def run(*names):
@@ -457,6 +617,35 @@ def dump_threads_checks(check, tmp):
           '3 of 5 threads' in out and 'cpu +6.000 s' in out and 'cpu +1.500 s' in out and 'cpu +0.016 s' in out
           and '6 s apart' in out and 'only one thread used CPU' not in out, out[-900:])
     check('  and the thread only in the first dump', 'only in the first dump: 1' in out, out[-900:])
+    # audit-p0-1 3.1 (C33 a): the later dump first made every CPU delta negative, and the verdict was "the whole
+    # process was held (suspended)". By the header times the earlier dump is read as the first, and it says so
+    rc2, out2 = run('b', 'a')
+    marks2 = {t: mark_of(out2, t) for t in (10, 11, 12, 13, 14, 15)}
+    check('two dumps given later one first: read in time order, said, the same marks and counts as in order',
+          rc2 == 0 and marks2 == marks and 'reading them in time order, a.dmp first' in out2
+          and '3 of 5 threads' in out2
+          and '6 s apart' in out2 and 'only in the first dump: 1' in out2 and 'no thread used CPU' not in out2,
+          (marks2, out2[-900:]))
+    check('  in order, no such line', 'reading them in time order' not in out, out[-300:])
+    # review P1: with equal header times (be: the same second as a) nothing can be swapped. Later one first,
+    # every CPU time goes down: not "the whole process was held". In order, the half-of-gap rule has no gap
+    rc3, out3 = run('be', 'a')
+    check('equal header times, later dump first: CPU times went down, said, not "the whole process was held"',
+          rc3 == 0 and 'went down for 3 of 5 threads' in out3 and 'wrong order' in out3
+          and 'whole process was held' not in out3 and 'same header time' in out3, out3[-700:])
+    rc3, out3 = run('a', 'be')
+    check('  in order: the same header time is said, and a thread at one place that used CPU is SPINNING? (a '
+          'guess: no time to judge it against), not SPINNING',
+          rc3 == 0 and 'same header time' in out3 and mark_of(out3, 11) == 'SPINNING?' and mark_of(out3, 10) == 'HELD'
+          and mark_of(out3, 12) == 'BUSY' and 'went down' not in out3, out3[-900:])
+    check('  dumps seconds apart: neither line', 'same header time' not in out and 'went down' not in out, out[-300:])
+    rc4, out4 = run('b0', 'a')
+    check('  a header time of 0 on the first dump: not swapped either, the same line (review r2 Q3)',
+          rc4 == 0 and 'reading them in time order' not in out4 and 'no header time' in out4, out4[-900:])
+    rc3, out3 = run('a', 'b0')
+    check('  a header time of 0 (none): not swapped the wrong way, treated as unknown like equal times',
+          rc3 == 0 and 'reading them in time order' not in out3 and 'no header time' in out3
+          and mark_of(out3, 11) == 'SPINNING?' and mark_of(out3, 10) == 'HELD', out3[-900:])
     rc, out = run('a', 'w')
     check('only one thread used CPU: said to be a dump being written',
           rc == 0 and 'only one thread used CPU (tid 12)' in out and 'dump being written' in out
