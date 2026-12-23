@@ -157,7 +157,9 @@ same masks. How it works: [HOW_IT_WORKS.md](HOW_IT_WORKS.md#clean).
 If a character looks wrong, **Fix look** asks the game to dress everyone again (as re-equipping
 the outfit does; it may re-dress only the party leader) and then applies your picks again. Wear's
 memory of the original outfits is kept. Material slots that the game's own outfit leaves empty are
-emptied again, in case a removed mod left something there.
+emptied again, in case a removed mod left something there. The status line then says how many
+bodies are dressed, for example "only on 1 of 10 Maelle bodies" (camp and the party menu hold several
+copies of each character).
 
 ## Peek
 

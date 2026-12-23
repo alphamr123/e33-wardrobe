@@ -805,18 +805,23 @@ end
 -- game's IsAssetLoaded (read in its exe: the same routine as GetAsset, told not to load) looks up
 -- the package, only if it is fully loaded, then the asset right under it. It doesn't find parts of
 -- an asset ("BP_X_C:Body_GEN_VARIABLE").
--- If it gives no answer, or is wrong about a class known to be loaded (TRACE.checkLookup), the old
--- lookup is used for the rest of the session, and the live log says so.
+-- If it gives no answer three times in a row, or is wrong three times about a class known to be
+-- loaded (TRACE.checkLookup), the old lookup is used for the rest of the session, and the live log
+-- says so. Until then no answer counts as "not in memory": loadObj then asks GetAsset, which gives
+-- the asset too. (One bad answer used to bring the search that crashed back for good.)
 TRACE.inMemory = function(pkg, obj)
     local full = pkg .. "." .. obj
     local arh = TRACE.arh()
     if arh and not TRACE.oldFind then
         local ok, there = TRACE.askLoaded(arh, pkg, obj)
+        if ok and type(there) == "boolean" then TRACE.noAnswer = 0 end
         if ok and there == false then return nil end
         if ok and there == true then
             local okg, o = pcall(function() return arh:GetAsset({ PackageName = fname(pkg), AssetName = fname(obj) }) end)
             return okg and valid(o) and alive(o, true) and o or nil
         end
+        TRACE.noAnswer = (TRACE.noAnswer or 0) + 1
+        if TRACE.noAnswer < 3 then ARH = nil return nil end     -- the helpers are looked up again
         TRACE.oldFind = true
         live("lookup: IsAssetLoaded gives no answer (%s): StaticFindObject from now on (it can crash at a battle start)",
             tostring(there):match("^[^\n]*"))
@@ -826,9 +831,10 @@ TRACE.inMemory = function(pkg, obj)
     return valid(o) and alive(o, true) and o or nil
 end
 -- Once per session: is IsAssetLoaded right about a class that is loaded, and about a name that
--- doesn't exist? (No mock can tell what the game answers.)
-TRACE.checkLookup = function(pkg, obj)
-    if TRACE.oldFind or TRACE.lookupChecked then return end
+-- doesn't exist? (No mock can tell what the game answers.) A wrong answer is asked again 5 s later,
+-- while a component of that class is there; the third one counts. try: 2 or 3 when asked again.
+TRACE.checkLookup = function(pkg, obj, try)
+    if TRACE.oldFind or (TRACE.lookupChecked and not try) then return end
     TRACE.lookupChecked = true
     local yes = TRACE.inMemory(pkg, obj)
     if TRACE.oldFind or not TRACE.arh() then return end  -- no answer: said there
@@ -836,6 +842,15 @@ TRACE.checkLookup = function(pkg, obj)
     no = not okn or no ~= false                         -- the answer itself: GetAsset would hide a wrong yes
     if yes and not no then
         live("lookup check: ok (IsAssetLoaded finds %s, and not a name that doesn't exist)", obj)
+    elseif (try or 1) < 3 then
+        live("lookup check: a wrong answer (%s %s, a missing name %s); asked again in 5 s",
+            obj, yes and "found" or "not found", no and "found" or "not found")
+        local function again()
+            local okc, all = pcall(FindAllOf, obj)
+            if okc and type(all) == "table" and alive(all[1]) then TRACE.checkLookup(pkg, obj, (try or 1) + 1)
+            else later(5000, again) end
+        end
+        later(5000, again)
     else
         TRACE.oldFind = true
         live("lookup check: FAILED (%s %s, a missing name %s): StaticFindObject from now on (it can crash at a battle start)",
@@ -1198,6 +1213,46 @@ TRACE.skinComps = function(o)
     end)
 end
 
+-- Exactly one character name in a class path: as a folder (".../Lune/BP_..._C"), as the class
+-- name's last word (BP_Cine_Lune_C, BP_Character_Camp_Lune_C, BP_Pawn_AICompanion_Lune_C,
+-- BP_GameMenu_Lune_C) or before _Battle_C, _Relationship_ or _Quest_ (BP_Lune_Battle_C,
+-- BP_Verso_Battle2_C, BP_Character_Camp_Lune_Relationship_Lvl1_C). Not any word: BP_Cine_Lune_Mother_C is an NPC and
+-- got Lune's outfit (1.3.1).
+TRACE.charOfPath = function(path)
+    local p = (path or ""):lower()
+    local leaf = "_" .. (p:match("%.([^./]+)$") or "")
+    local only
+    for k, v in pairs(CHAR_ALIASES) do
+        local w = "_" .. k .. "_"
+        if p:find("/" .. k .. "/", 1, true) or leaf:find(w .. "c$") or leaf:find(w .. "battle%d*_c$")
+           or leaf:find(w .. "relationship_", 1, true) or leaf:find(w .. "quest_", 1, true) then
+            if only and only ~= v then return nil end
+            only = v
+        end
+    end
+    return only
+end
+
+-- An actor told as party character `char` whose Blueprint is kept with the enemies or the NPCs and whose
+-- class name doesn't name that character: somebody else, told by a name the game left on it (Lune's
+-- father and Pierre carry "Frey") or by a folder of its mesh (the Bernast's is Lune's, Osquio's
+-- "Verso_Draft"). Found in the game's files, 24 Dec (tests/game_bodies.json). A worn outfit is not put
+-- on it; a mod that replaces the very mesh it shows still counts, under that same name.
+TRACE.bystander = function(actor, char)
+    local key, c = TRACE.classKey(actor)
+    if not char or not key then return false end
+    TRACE.kept = TRACE.kept or {}
+    local names = TRACE.kept[key]
+    if names == nil then
+        local p = fullPath(c) or ""
+        local l = p:lower()
+        names = (l:find("/characters/npcs/", 1, true) or l:find("/characters/enemies/", 1, true))
+            and charsIn((p:match("([^%./]+)$") or "")) or false
+        TRACE.kept[key] = names
+    end
+    return names and not names[char] or false
+end
+
 -- Once per game-thread call per actor (a re-check asks before and while it looks at a skin);
 -- SPAWN.linked forgets it when the skin component's hook names the actor's character.
 local function characterOf(actor)
@@ -1235,28 +1290,10 @@ local function characterOf(actor)
                 end
             end
         end
-        -- last resort: exactly one character name in the skin class path, as a folder
-        -- (".../Lune/BP_..._C"), as the class name's last word (BP_Cine_Lune_C,
-        -- BP_Character_Camp_Lune_C, BP_Pawn_AICompanion_Lune_C, BP_GameMenu_Lune_C) or before
-        -- _Battle_C, _Relationship_ or _Quest_ (BP_Lune_Battle_C, BP_Character_Camp_Lune_Relationship_Lvl1_C).
-        -- Not any word: BP_Cine_Lune_Mother_C is an NPC and got Lune's outfit (1.3.1).
+        -- last resort: the skin class path
         step("character: class path")
         local okc, clsObj = pcall(function() return actor:GetClass() end)
-        if okc and valid(clsObj) then
-            local p = (fullPath(clsObj) or ""):lower()
-            local leaf = "_" .. (p:match("%.([^./]+)$") or "")
-            local only
-            for k, v in pairs(CHAR_ALIASES) do
-                local w = "_" .. k .. "_"
-                if p:find("/" .. k .. "/", 1, true) or leaf:find(w .. "c$") or leaf:find(w .. "battle_c$")
-                   or leaf:find(w .. "relationship_", 1, true) or leaf:find(w .. "quest_", 1, true) then
-                    if only and only ~= v then return nil end
-                    only = v
-                end
-            end
-            return only
-        end
-        return nil
+        return okc and valid(clsObj) and TRACE.charOfPath(fullPath(clsObj)) or nil
     end)
 end
 
@@ -2265,7 +2302,14 @@ local function classTemplates(bpClass, names)
             -- a hit is checked by name too: an unloaded class's template address can be reused
             if not (c and c.addr == addr and (c.t == false or (valid(c.t) and fullPath(c.t) == c.name))) then
                 step("StaticFindObject " .. key .. "_GEN_VARIABLE")
+                local t0 = os.clock()
                 local t = StaticFindObject(key .. "_GEN_VARIABLE")
+                -- a part it lacks: UE4SS walked every object of the game (the kind of search that
+                -- crashed at two battle starts). Logged, to know how often and when it happens.
+                if not valid(t) then
+                    live("part search: %s has no %s (every object searched, %d ms)", tostring(cpath:match("[^%./]+$")), n,
+                        math.floor((os.clock() - t0) * 1000 + 0.5))
+                end
                 c = { addr = addr, t = valid(t) and t or false, name = valid(t) and fullPath(t) or nil }
                 TRACE.tmpl[key] = c
             end
@@ -2327,6 +2371,7 @@ local WEAR_COMPS = { Body = true, CharacterMesh0 = true }
 -- Wear records, by Wear.recordKey (component address|character): what the game had on a body
 -- before a worn mesh replaced it: { path, obj, mats, snaps, names, comp, set, at, resets, gaveUp }
 local FORCED_FROM = {}
+TRACE.looked = {}             -- body component address -> { char, why }: looks since the last pass began
 local WORN = {}               -- character -> { path = original path of the body mesh shown, under = worn-over path, skin = bool }
 
 -- doneComps (optional): components already handled in this pass. The game's swap policy shares
@@ -2358,7 +2403,7 @@ local function applyToActor(actor, doneComps)
     end
     local char = characterOf(actor) or charFromComps(comps)
     local active = activeFor(char)
-    local force = forcedFor(char)
+    local force = not TRACE.bystander(actor, char) and forcedFor(char) or nil
     local actorCtx = (aname or "?") .. " [" .. tostring(char or "no character") .. "]"
     local skinActor = isSkinActor(actor)
     -- 1) whole skin Blueprint overridden by a variant: copy its component setup
@@ -2389,7 +2434,15 @@ local function applyToActor(actor, doneComps)
         step("component " .. e.name)
         if not alive(comp) then goto nextComp end
         local mesh, kind = getMesh(comp)
-        if mesh and not alive(mesh, true) then goto nextComp end     -- still loading: the next look gets it
+        local look                              -- what this look says about the body (TRACE.countBodies)
+        if WEAR_COMPS[e.name] then
+            look = { char = char }
+            TRACE.looked[comp:GetAddress()] = look
+        end
+        if mesh and not alive(mesh, true) then       -- still loading: the next look gets it
+            if look then look.why = "its mesh was still loading" end
+            goto nextComp
+        end
         -- the shown mesh's path and name, read once (mp follows mesh when it is swapped below)
         local mp, mname
         if mesh then mp, mname = pkgPath(mesh, true) end
@@ -2402,6 +2455,7 @@ local function applyToActor(actor, doneComps)
         local cchar = char
         if not cchar and kind == "skel" and mp and TO_ORIGINAL[mp:lower()] then
             cchar = onlyChar(TO_ORIGINAL[mp:lower()])
+            if look then look.char = cchar end
         end
         local cActive = (cchar ~= char) and activeFor(cchar) or active
         local fk                                -- the key of this body's Wear record, once needed
@@ -2466,6 +2520,7 @@ local function applyToActor(actor, doneComps)
                         -- another worn mesh (e.g. Body Clean -> PH): keep the outfit remembered before
                         why = "Wear: another worn mesh"
                     elseif resets >= 3 or (prev and prev.gaveUp and now - (prev.at or 0) <= 30) then
+                        look.why = "the game keeps putting its own mesh back"
                         if not prev.gaveUp then
                             prev.gaveUp = true
                             live("    %s: the game keeps putting its own mesh back; left alone", actorCtx)
@@ -2764,7 +2819,10 @@ end
 
 local function forEachMappedMeshOwner(fn)
     local heroes = wearActive()                -- "wear" can put a mesh on any outfit a hero wears
-    if next(MAPPED_MESH) == nil and not heroes then return end
+    -- With any pick (a skin mod isn't worn, and shows on every outfit), and after it too: a pick
+    -- switched off is taken off those bodies again.
+    TRACE.picked = TRACE.picked or anyActive()
+    if next(MAPPED_MESH) == nil and not TRACE.picked then return end
     local ok, all = pcall(FindAllOf, "SkeletalMeshComponent")
     if not ok or not all then return end
     local seen = {}
@@ -2777,7 +2835,7 @@ local function forEachMappedMeshOwner(fn)
             -- an outfit's mesh can be kept elsewhere (PC 24 Dec: Maelle's Alicia outfit is an enemy's,
             -- /Characters/Enemies/HumanEnnemies/Alicia/; her camp copies were never dressed, and Fix
             -- look changed nothing): then a body is taken by whose it is. An enemy's own body is not.
-            local other = lp and not take and heroes and lp:find("/characters/", 1, true) ~= nil
+            local other = lp and not take and TRACE.picked and lp:find("/characters/", 1, true) ~= nil
                 and WEAR_COMPS[leafName(c, true) or ""]
             if take or other then
                 local oko, owner = pcall(function() return c:GetOwner() end)
@@ -2786,6 +2844,77 @@ local function forEachMappedMeshOwner(fn)
                     fn(owner)
                 end
             end
+        end
+    end
+end
+
+-- How many of each party character's bodies in the map show what is picked. PC 24 Dec, camp: nine of
+-- Maelle's ten were undressed while the log and the menu said "worn, 1/1": that came from the one
+-- body the pass had looked at. So bodies are searched here by another rule than the one that
+-- dresses them (forEachMappedMeshOwner): any component named like a body whose actor's class names a
+-- character, whatever its mesh and folder, and what each shows is read again. Outfit actors
+-- (BP_CharacterSkin_*) don't count: a pass always looks at them, and most are hidden.
+-- Sets TRACE.bodies: character -> { n, ok, miss = { "actor (why)" } }. unseen (optional list): gets a
+-- line for every body the last pass didn't look at, whoever's it is (dump.txt).
+TRACE.countBodies = function(unseen)
+    step("count bodies (FindAllOf)")
+    local out = {}
+    local okF, all = pcall(FindAllOf, "SkeletalMeshComponent")
+    for _, c in ipairs(okF and type(all) == "table" and all or {}) do
+        local m = valid(c) and WEAR_COMPS[leafName(c, true) or ""] and alive(c, true) and getMesh(c, true)
+        local p = m and pkgPath(m, true)
+        local okO, owner = false, nil
+        if p then okO, owner = pcall(function() return c:GetOwner() end) end
+        if okO and alive(owner) and not isSkinActor(owner) then
+            local name, look = leafName(owner, true) or "?", TRACE.looked[c:GetAddress()]
+            local _, cls = TRACE.classKey(owner)
+            local cpath = cls and fullPath(cls) or ""
+            local char = look and look.char
+            if not look and not cpath:lower():find("/enemies/", 1, true) then char = TRACE.charOfPath(cpath) end
+            local copy = not SETTINGS.scene_copies and SCENE_COPY[owner:GetAddress()]
+            if name == "None" or name:find("^Default__") or (copy and copy == fullPath(owner)) then
+                char, look = nil, look or {}            -- dying, a class default, or left alone on request
+            end
+            if unseen and not look then
+                unseen[#unseen + 1] = string.format("%s  class %s  shows %s", name, cpath, p)
+            end
+            local force = char and forcedFor(char)
+            local active = char and activeFor(char)
+            if char and (force or next(active)) then
+                local b = out[char] or { n = 0, ok = 0, miss = {} }
+                out[char] = b
+                b.n = b.n + 1
+                local why
+                if not look then why = "not looked at"
+                else
+                    local want = force
+                    if not want then            -- the picked version of the mesh it shows, if there is one
+                        local e = forOutfit(active, p)[(TO_ORIGINAL[p:lower()] or p):lower()]
+                        want = e and e.class == "SkeletalMesh" and e or nil
+                    end
+                    if want and want.pkg:lower() ~= p:lower() then why = look.why or ("shows " .. p:match("[^/]+$"))
+                    elseif not want then why = look.why end
+                end
+                if why then b.miss[#b.miss + 1] = name .. " (" .. why .. ")" else b.ok = b.ok + 1 end
+            end
+        end
+    end
+    TRACE.bodies, TRACE.bodiesOld = out, false
+    return out
+end
+TRACE.sayBodies = function()
+    if not liveF or not TRACE.bodies or not next(TRACE.bodies) then return end
+    local names, parts = {}, {}
+    for c in pairs(TRACE.bodies) do names[#names + 1] = c end
+    table.sort(names)
+    for _, c in ipairs(names) do parts[#parts + 1] = string.format("%s %d/%d", c, TRACE.bodies[c].ok, TRACE.bodies[c].n) end
+    live("  bodies: %s", table.concat(parts, ", "))
+    for _, c in ipairs(names) do
+        local b = TRACE.bodies[c]
+        if #b.miss > 0 then
+            table.sort(b.miss)
+            live("  not dressed: %s %d of %d bodies: %s%s", c, #b.miss, b.n, table.concat(b.miss, ", ", 1, math.min(#b.miss, 6)),
+                #b.miss > 6 and string.format(", +%d more", #b.miss - 6) or "")
         end
     end
 end
@@ -2981,6 +3110,7 @@ local function runApply()
         PASS.why = {}
         GT_STATE = "apply pass (" .. reasons .. ")"
         APPLIED = {}
+        TRACE.looked = {}
         PASS.seen = {}
         PASS.wornOld = WORN                         -- what the menu shows until this pass has ended
         WORN = {}
@@ -3034,6 +3164,15 @@ PASS.step = function()                          -- one tick's share of the pass 
                 if okN and nm and not (k and k.name == nm) then KNOWN_SKINS[addr] = { a = a, name = nm } end
             end
         end
+    end
+    if job.i > #job.items and not job.counted and HAS_GT_LOOP and (os.clock() - t0) * 1000 > PASS.BUDGET / 2 then
+        job.counted = true                      -- the count gets a tick of its own
+        job.ms = job.ms + (os.clock() - t0) * 1000
+        return
+    end
+    if job.i > #job.items then
+        local okB, err = pcall(TRACE.countBodies)
+        if not okB then TRACE.bodies = nil live("could not count the bodies: %s", tostring(err)) end
     end
     job.ms = job.ms + (os.clock() - t0) * 1000
     if job.i <= #job.items then return end      -- more next tick
@@ -3232,6 +3371,19 @@ local function dump(quiet)
                 local ok, err = pcall(dumpActor, a)
                 if not ok then f:write("  (listing stopped: ", tostring(err), ")\n") end
             end
+            local unseen, names = {}, {}
+            local okB, bodies = pcall(TRACE.countBodies, unseen)
+            f:write("\nBODIES (per character: how many in this map show what is picked; outfit actors not counted)\n")
+            if not okB then f:write("  could not be counted: ", tostring(bodies), "\n") bodies = {} end
+            for c in pairs(bodies) do names[#names + 1] = c end
+            table.sort(names)
+            for _, c in ipairs(names) do
+                f:write("  ", c, " ", bodies[c].ok, " of ", bodies[c].n, "\n")
+                for _, x in ipairs(bodies[c].miss) do f:write("     not dressed: ", x, "\n") end
+            end
+            f:write("  not looked at by the last pass (enemies and NPCs belong here, party characters don't): ", #unseen, "\n")
+            table.sort(unseen)
+            for i = 1, math.min(#unseen, 200) do f:write("     ", unseen[i], "\n") end
             -- What each selected variant replaces, and whether anything loaded shows it right now.
             f:write("\nWARDROBE CHECK (selected variants)\n")
             for _, slot in ipairs(SLOTS) do
@@ -3558,6 +3710,7 @@ afterPass = function(fromSpawn)
         end
         table.sort(parts)
         if #parts > 0 then live("  wears: %s", table.concat(parts, "; ")) end
+        TRACE.sayBodies()
     end
     for i, slot in ipairs(SLOTS) do
         local v = selectedVariant(slot)
@@ -3958,7 +4111,7 @@ do
 
     Fix.look = function()
         inGame(function()
-            local n, tried, noName, used, inScene = 0, 0, 0, {}, 0
+            local n, tried, noName, used, inScene, others = 0, 0, 0, {}, 0, 0
             -- Cutscene pawns are left alone: re-dressing one mid-scene can leave the scene waiting
             -- (PC: dialogue no longer appeared after Fix look). The game dresses them per shot.
             local okC, cine = pcall(FindAllOf, "BP_CinematicCharacterSkinComponent_C")
@@ -3968,7 +4121,17 @@ do
                 for _, c in ipairs(ok and comps or {}) do
                     local okK, k = false, nil
                     if valid(c) then okK, k = pcall(function() return leafName(c:GetClass()) end) end
-                    if valid(c) and not (okK and k == "BP_CinematicCharacterSkinComponent_C") then
+                    -- enemies have the same component (PC 24 Dec: three of "7 of 9 character(s)" were
+                    -- enemies): told by their class, or by the name the game dressed them as
+                    local okO, owner = pcall(function() return c:GetOwner() end)
+                    local foreign = false
+                    if valid(c) and okO and valid(owner) and not TRACE.partyActor(owner) then
+                        local as, _, cls = Fix.nameOf(owner), TRACE.classKey(owner)
+                        foreign = (as and not normChar(as)) or (cls and leafName(cls) or ""):find("^BP_Enemy") ~= nil
+                    end
+                    if foreign then
+                        others = others + 1
+                    elseif valid(c) and not (okK and k == "BP_CinematicCharacterSkinComponent_C") then
                         tried = tried + 1
                         local args = learnFixArgs(c)
                         if args == "name" then
@@ -4007,7 +4170,9 @@ do
             log("Fix look: asked the game to re-dress %d of %d character(s)%s; the game may re-dress only the one it shows%s%s", n, tried,
                 #names > 0 and (" (" .. table.concat(names, ", ") .. ")") or "",
                 noName > 0 and string.format("; %d without a known character name", noName) or "",
-                inScene > 0 and string.format("; %d cutscene character(s) left alone", inScene) or "")
+                (others > 0 and string.format("; %d enem%s or NPC%s not asked", others, others == 1 and "y" or "ies",
+                    others == 1 and "" or "s") or "")
+                .. (inScene > 0 and string.format("; %d camp or cutscene character(s) left to the mod's own pass", inScene) or ""))
             delayGT(800, function() applyAll("after Fix look") end)
         end)
     end
@@ -4338,6 +4503,7 @@ SPAWN.watch = function()
                 end
                 if key and SPAWN.seen[key] ~= sig() then
                     GT_STATE = "companion " .. tostring(leafName(a))
+                    TRACE.bodiesOld = true
                     local okA, err = TRACE.timed(leafName(a) or "?", applyToActor, a)
                     if not okA then log("apply failed: %s", tostring(err)) end
                     SPAWN.seen[key] = sig()
@@ -4359,6 +4525,7 @@ local function recheckPending(round, waitedSince)
     SPAWN.again[round] = {}
     SPAWN.queued[round] = false
     local before = passChanges
+    if next(todo) then TRACE.bodiesOld = true end       -- new characters: the last count is out of date
     local keep = {}
     -- about 8 ms of looks per frame; the rest in the next frames (PC: the four party-menu
     -- characters took 95-309 ms each, all in one frame after every map load)
@@ -5134,6 +5301,7 @@ local function registerHooks()
         SPAWN.resume = nil                          -- the watch's place in an old map's list
         TRACE.tmpl = {}
         TRACE.used = {}
+        TRACE.looked, TRACE.bodies = {}, nil
         SPAWN.hookComponent()
         if not SPAWN.compHooked then later(3000, function() SPAWN.hookComponent() end) end
         if Fix.forget then Fix.forget() end
@@ -5420,6 +5588,16 @@ local API = {
         return out
     end,
     slotShown = function(id) return SHOWN[id] end,
+    -- { n, ok }: the character's bodies in this map and how many show what is picked; nil when not
+    -- known (no pass yet, or new characters since: the menu counts again when it opens)
+    bodies = function(char)
+        if TRACE.bodiesOld or PASS.due or PASS.job or PASS.queued then return nil end
+        return TRACE.bodies and TRACE.bodies[char] or nil
+    end,
+    recount = function(always)
+        if not anyActive() or PASS.full == 0 or PASS.due or PASS.job or PASS.queued or TRACE.busy() then return end
+        if always or TRACE.bodiesOld then inGame(function() if pcall(TRACE.countBodies) then TRACE.sayBodies() end end) end
+    end,
     applyPending = function() return PASS.due ~= nil or PASS.queued or PASS.job ~= nil end,
     -- does the slot's pick show its own mesh? false: it can be worn in place of the outfit (Wear)
     meshShown = function(slot) return Wear.meshShown(slot) end,

@@ -116,7 +116,9 @@ companion pawns), one pass:
    BPModLoaderMod loads mod assets, since relocated assets aren't in the game's asset
    registry) and sets it on the component. A game asset is first looked for in memory with the
    same library's `IsAssetLoaded`. UE4SS's `StaticFindObject` is not used for assets: for one that
-   isn't in memory it walks every object, which crashed the game at battle starts.
+   isn't in memory it walks every object, which crashed the game at battle starts. One such search
+   is left, for a part an outfit's Blueprint may not have ("part search:" in the live log). If the
+   game's answers are missing or wrong three times, the old lookup is used for the session.
    - Texture swaps use a dynamic material instance.
    - When it replaces one of the game's dynamic instances, it copies the game's scalar and
      vector values (wetness, opacity) and updates the game's own list of instances, so those
@@ -133,6 +135,11 @@ companion pawns), one pass:
 
 The outfit's `Body` on a skin actor and the world pawn's `Body` are the same component (the
 swap policy renders the outfit through the pawn), so each component is handled once per pass.
+
+At the end of a pass the mod counts, per character, how many bodies in the map show what is
+picked. It looks for them by another rule than the pass does (any `Body` or `CharacterMesh0` whose
+actor's class names the character), so a body the pass left out shows up as "not looked at" in the
+live log's "not dressed:" line, in `dump.txt` (BODIES) and in the menu.
 
 Within one game-thread call (one loop tick), what has been read from the game is kept and
 reused: a material's texture parameters, a mesh's path, a class's property types, a character.
@@ -169,6 +176,13 @@ What the mod reads is limited to what is safe to read:
   in its mod's name, else in the paths of the assets it replaces. It only touches that
   character. If the mod can't tell whose skin an actor is, only slots without a character
   apply.
+- Whose actor it is: the name on its skin component, else its class name, else the body mesh it
+  shows. The mesh comes last because outfits share meshes: 12 of Sciel's use Lune's, and Verso's
+  Mirror uses Gustave's. A cutscene character kept with the NPCs or enemies whose class name names no
+  such character (`TRACE.bystander`: Lune's father carries Gustave's name) is not given a worn outfit.
+  Enemies that are copies of a party character (the Chroma fights, final bosses) are.
+- `tests/game_bodies.json` lists the game's outfits and characters with their body meshes (names
+  only); `tests/test_lua_game_list.py` runs these rules over all of them.
 
 ## Pick order and overlaps
 
@@ -272,7 +286,8 @@ cutscene component's `CharacterHardcodedName`. The current picks are applied aga
 The Wear records stay: the game re-dresses only the character it shows, and a kept outfit comes
 back as it was left. In that pass, a party character's body on its outfit's own (game) mesh also
 gets its empty slots emptied: the game sets only the slots it knows, so a leftover there survived
-its re-dress. Cutscene NPCs are left alone (looking up their Blueprints' parts costs ~17 ms each).
+its re-dress. Enemies have the same component and are not asked (told by their class, or by the
+name the game dressed them as). Cutscene NPCs are left alone (looking up their Blueprints' parts costs ~17 ms each).
 Slots the outfit's Blueprint sets keep their material.
 
 ## Threading model

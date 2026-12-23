@@ -325,6 +325,39 @@ BODY_OWN = '/Game/Characters/ZWOWN/Body/Lune_Body_BaseColor.Lune_Body_BaseColor'
 RUNTIMES = []                   # every Lua state made, for the access-violation check at the end
 
 
+# A camp copy of Lune in an outfit no installed mod replaces, among the map's mesh components.
+CAMP_COPY = r'''
+      local BODYMI = get("/Game/Characters/Lune/Body/MI_Body_Lune.MI_Body_Lune")
+      asset("SkeletalMesh", "/Game/Characters/Heros/Lune/Customization/Skin/SK_Lune_Pure_Skin", "SK_Lune_Pure_Skin",
+        { Materials = TArray({ { MaterialInterface = BODYMI, MaterialSlotName = FName("Body") } }) })
+      -- as in game: the outfit shows Lune's own skin material, so a skin mod's textures show under it
+      get("/Game/Characters/Lune/Chic/SK_Lune_Chic.SK_Lune_Chic")._p.Materials._items[1].MaterialInterface = BODYMI
+      CAMPS = {}
+      local fao = FindAllOf
+      function FindAllOf(n) if n == "SkeletalMeshComponent" then return CAMPS end return fao(n) end
+      local leaf = "BP_Character_Camp_Lune"
+      local cls = new("BlueprintGeneratedClass", "/Game/Characters/Heros/Camps/" .. leaf .. "." .. leaf .. "_C")
+      cls._super = { GetFName = function() return { ToString = function() return "Character" end } end,
+                     IsValid = function() return true end, GetSuperStruct = function() return nil end }
+      CAMP = meshComp("CharacterMesh0", get("/Game/Characters/Heros/Lune/Customization/Skin/SK_Lune_Pure_Skin.SK_Lune_Pure_Skin"))
+      CAMP._path = "/Game/Map.PersistentLevel." .. leaf .. "_C_1.CharacterMesh0"
+      local a = new(leaf .. "_C", "/Game/Map.PersistentLevel." .. leaf .. "_C_1", {},
+                    { K2_GetComponentsByClass = function() return TArray({ CAMP }) end })
+      a._class = cls; CAMP._f.GetOwner = function() return a end
+      OWNER = a                             -- for assignHook
+      CAMPS[1] = CAMP
+      CAMPS[2] = ACTORS[1].Body             -- the outfit actor's own body: not counted
+      CAMPS[2]._f.GetOwner = function() return ACTORS[1] end
+      function campTex()
+        local m, tex = CAMP:GetMaterial(0), nil
+        pcall(function() m.TextureParameterValues:ForEach(function(_, e) tex = e:get().ParameterValue._path end) end)
+        if not tex and m._p.Parent then
+          m._p.Parent._p.TextureParameterValues:ForEach(function(_, e) tex = e:get().ParameterValue._path end)
+        end
+        return tex
+      end'''
+
+
 def run(settings, selection=None):
     tmp = tempfile.mkdtemp(prefix='e33whole_')
     mod = os.path.join(tmp, 'E33Wardrobe')
@@ -470,6 +503,11 @@ def main():
     G.settle()
     check('Fix look without a known character name: not called, and said so', G.FIXARG == 'none'
           and '1 without a known character name' in G.getlog(), G.getlog()[-300:])
+    G.assignHook('Default')                                  # what the game calls enemies and NPCs
+    W.fixLook()
+    G.settle()
+    check('  one the game dressed under a name that is no party character\'s: not asked, counted as such',
+          G.FIXARG == 'none' and '; 1 enemy or NPC not asked' in G.getlog(), G.getlog()[-300:])
     G.assignHook('Lune')
     W.fixLook()
     G.settle()
@@ -1362,6 +1400,34 @@ def main():
           mesh().startswith('/Game/Characters/ZWOPT/') and sh and sh.shown == 1 and sh.total == 2
           and ln and 'not shown: SK_Lune_Placeholder' in ln[-1] and 'left off' not in ln[-1],
           (mesh(), tex(), sh and (sh.shown, sh.total), ln[-1:]))
+    shutil.rmtree(tmp, ignore_errors=True)
+
+    # a skin mod with nothing worn, at camp (24 Dec review): the pass looked at bodies in an outfit no
+    # installed mod replaces only while some pick was worn, so a camp copy in such an outfit kept the
+    # game's skin while the menu said "on, 1/1". Switched off again, the copy must get its own back.
+    tmp, mod, L, G, W, mesh, tex = run('')
+    L.execute(CAMP_COPY)
+    before = G.campTex()
+    ids = [s.id for s in W.slots().values()]
+    W.setVariant(ids.index('Y/main') + 1, 1)
+    G.settle(); G.tickGT(200)
+    on, worn = G.campTex(), W.isWear('Y/main')
+    b = W.bodies('Lune')
+    W.setVariant(ids.index('Y/main') + 1, 0)
+    G.settle(); G.tickGT(200)
+    check('a skin mod with nothing worn reaches a camp copy in an outfit no installed mod replaces',
+          not worn and before != BODY_SKIN and on == BODY_SKIN, (worn, before, on))
+    check('  the count has that copy, not the outfit actor', b and b.ok == b.n == 1, b and (b.ok, b.n))
+    check('  and switched off, the copy has the game\'s skin again', G.campTex() == before, G.campTex())
+    shutil.rmtree(tmp, ignore_errors=True)
+    # settings.txt "scene_copies = false" leaves such copies alone on request: not counted as undressed
+    tmp, mod, L, G, W, mesh, tex = run('scene_copies = false\n')
+    L.execute(CAMP_COPY)
+    G.assignHook('Default')
+    W.setVariant(ids.index('Y/main') + 1, 1)
+    G.settle(); G.tickGT(200)
+    check('  a copy left alone by "scene_copies = false" is not counted as undressed',
+          G.campTex() == before and W.bodies('Lune') is None, (G.campTex(), W.bodies('Lune')))
     shutil.rmtree(tmp, ignore_errors=True)
 
     # an old pick saved under the unsplit slot is carried over too

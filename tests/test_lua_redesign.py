@@ -344,13 +344,52 @@ def main():
         L.execute('StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers").IsAssetLoaded = '
                   'function() return %s end' % answer)
         G.LOADMAP_POST(None, None)
-        G.tickGT(250)
+        G.tickGT(500)
         lk = [x for x in live().splitlines() if 'lookup' in x]
-        check(f'IsAssetLoaded always {answer}: "lookup check: FAILED" once, and the old lookup from then on',
-              len(lk) == 1 and 'lookup check: FAILED (BP_CharacterSkinComponent_C ' + said in lk[0]
-              and 'StaticFindObject from now on' in lk[0], lk)
+        check(f'IsAssetLoaded always {answer}: asked three times, "lookup check: FAILED" once, and the old lookup from '
+              'then on', len(lk) == 3 and all('lookup check: a wrong answer (' in x for x in lk[:2])
+              and 'lookup check: FAILED (BP_CharacterSkinComponent_C ' + said in lk[2]
+              and 'StaticFindObject from now on' in lk[2], lk)
         L.execute('SCANS = {}')                 # the old lookup's own searches: expected here
         shutil.rmtree(tmp, ignore_errors=True)
+    # the count of undressed bodies belongs to a map: gone as soon as the next one loads
+    tmp, L, G, live = load()
+    L.execute('''
+      local seen = {}
+      local function walk(f)                    -- the mod's TRACE table, from the map hook's upvalues
+        if type(f) ~= "function" or seen[f] or TRACE_M then return end
+        seen[f] = true
+        for i = 1, 255 do
+          local n, v = debug.getupvalue(f, i)
+          if not n then break end
+          if n == "TRACE" then TRACE_M = v return end
+          walk(v)
+        end
+      end
+      walk(LOADMAP_POST)
+      TRACE_M.bodies = { Lune = { n = 2, ok = 1, miss = {} } }''')
+    G.LOADMAP_POST(None, None)
+    G.tickGT(2)
+    check('a new map forgets the body count of the old one', 'map loaded: ' in live() and G.TRACE_M.bodies is None,
+          (G.TRACE_M.bodies, live()[-200:]))
+    shutil.rmtree(tmp, ignore_errors=True)
+    # wrong once, right after that: the safe lookup stays (it used to be given up for the whole session)
+    tmp, L, G, live = load()
+    L.execute(prep)
+    L.execute('''
+      local arh = StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers")
+      local f, asked = arh.IsAssetLoaded, false      -- wrong until the first check is over
+      arh.IsAssetLoaded = function(self, d)
+        if d.PackageName:ToString():find("WardrobeLookupTest", 1, true) then asked = true return false end
+        if not asked then return false end
+        return f(self, d)
+      end''')
+    G.LOADMAP_POST(None, None)
+    G.tickGT(400)
+    lk = [x for x in live().splitlines() if 'lookup' in x]
+    check('IsAssetLoaded wrong once: asked again 5 s later, "ok", and never the old lookup',
+          len(lk) == 2 and 'a wrong answer (' in lk[0] and 'lookup check: ok (' in lk[1], lk)
+    shutil.rmtree(tmp, ignore_errors=True)
 
     # ------------------------------------------------------------------ review findings
     tmp, L, G, live = load()

@@ -86,6 +86,8 @@ Mod Mixer (repository only, not in the release download):
   priority box and docs/MIXER.md say the same.
 
 App:
+- The live monitor warns when some of a character's bodies don't show the picks ("not dressed:" in
+  live_log.txt), and clears the warning after a pass that dresses them all.
 - The Mods tab says why an option lost a link, as the relocator does: the file is in neither the
   game nor the mod, it exists but couldn't be linked (a warning: please report it), or it wasn't
   checked. Only files on /Game/ or /Engine/ paths are named as missing. Mods prepared by an earlier
@@ -113,6 +115,24 @@ In-game menu:
 - A worn outfit is now also put on a party character whose game outfit keeps its mesh outside the
   heroes' folder. Maelle's Alicia outfit uses an enemy's mesh, so after a map load her camp copies
   kept it, and Fix look changed nothing (24 Dec). Tested in the mock only.
+- The rules that tell whose body an actor is were checked against the game's own list: 101 outfits and
+  204 character Blueprints, read from its files. Alicia is the only party outfit with its mesh elsewhere.
+  Two mistakes came out and are fixed: battle Verso in the Mirror outfit was taken for Gustave (that
+  mesh is Gustave's), and a worn outfit could be put on six cutscene characters who aren't in the
+  party (Lune's father and Pierre got Gustave's, the Bernast Lune's, Osquio (two) Verso's, the
+  Stalact Monoco's). Neither was seen in a log. Tested in the mock only.
+- The menu, live_log.txt and dump.txt now say how many of a character's bodies in the map show what is
+  picked. On 24 Dec they said "worn, 1/1" while nine of ten Maelles at camp were undressed: only the
+  body the pass had looked at was counted. The menu shows "only on 1 of 10 Maelle bodies", the live log
+  gets "bodies:" and "not dressed:" lines with the reason for each, and dump.txt a BODIES section that
+  also lists every body the pass didn't look at. Tested in the mock only.
+- A skin mod picked while nothing is worn now also reaches camp and menu copies in an outfit no
+  installed mod replaces; the menu said "on, 1/1" while they kept the game's skin. Seen in the mock.
+- Fix look asks only party characters to dress again. In battle it also asked enemies (three of "7 of 9
+  character(s)" on 24 Dec). Its status now ends with what the pass after it came to.
+- One missing or wrong answer from the game's lookup no longer brings back, for the whole session, the
+  search that crashed at battle starts: it takes three. The live log gets a "part search:" line for each
+  search of that kind that is left (a part an outfit's Blueprint doesn't have) that finds nothing.
 - live_log.txt says once per session whether the game's lookup can be trusted ("lookup check: ok", or
   "FAILED" and the old lookup is used). The "speed test" line no longer times a search that finds
   nothing.

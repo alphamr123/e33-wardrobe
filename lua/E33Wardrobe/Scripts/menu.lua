@@ -82,7 +82,7 @@ local function onoff(b) return b and "ON" or "OFF" end
 local function say(fmt, ...)
     local ok, m = pcall(string.format, fmt, ...)
     st.msg = ok and m or tostring(fmt)
-    st.lastSlot = nil
+    st.lastSlot, st.fixed = nil, nil
     if W and W.live then W.live("menu shows: %s", st.msg) end
 end
 
@@ -274,6 +274,13 @@ local function wornName(char)
     local w = char and W.wornBy and W.wornBy(char)
     if not w then return nil end
     return W.outfitName(w.path), w.under and W.outfitName(w.under) or nil
+end
+
+-- "1 of 10 Maelle bodies" if some of the character's bodies in this map don't show the picks (camp
+-- and the party menu hold several copies of each character), else nil.
+local function halfDressed(char)
+    local b = char and W.bodies and W.bodies(char)
+    return b and b.ok < b.n and string.format("%d of %d %s bodies", b.ok, b.n, char) or nil
 end
 
 -- Why a selected variant shows nothing, in words.
@@ -998,8 +1005,12 @@ local function wearsRow(rows, char)
     elseif worn then
         value, col = worn, C.text
     end
+    local half = halfDressed(char)
+    if half then value, col = "only on " .. half, C.warn end
     rows[#rows + 1] = { kind = "head", label = char .. " wears", value = cut(value, 34), lc = C.muted, vc = col, lpx = LABEL_W,
-        help = "The outfit " .. char .. " has on right now. Favorites: " .. char .. "'s saved looks.",
+        help = half and ("Only " .. half .. " here show your picks. Try Fix look; if it stays, press Ctrl+F9 here and "
+                .. "send report.txt.")
+            or ("The outfit " .. char .. " has on right now. Favorites: " .. char .. "'s saved looks."),
         b = { btn("Favorites", function() st.favChar, st.favPage = char, 1 go("fav") end) } }
 end
 
@@ -1092,6 +1103,7 @@ local function fixBtn()
         else
             say("your picks are applied again (the game's own re-dress didn't respond)")
         end
+        st.fixed = true                         -- after say(), which clears it
     end)
 end
 
@@ -1394,6 +1406,8 @@ local function pickResult(si)
     local state = stateOf(si)
     if state == "unused" then return "nothing on screen changed: " .. whyUnused(slot), C.warn end
     if state == "on" then
+        local half = halfDressed(charOf(slot))
+        if half then return "only on " .. half .. ": try Fix look", C.warn end
         if W.autoWorn and W.autoWorn(slot.id) and W.isWear(slot.id) then
             local char = charOf(slot)
             local _, under = wornName(char)
@@ -1418,6 +1432,17 @@ local function statusLine()
     if msg ~= "" and st.lastSlot then
         local r, col = pickResult(st.lastSlot)
         if r then return msg .. "  -  " .. r, col end
+    end
+    if msg ~= "" and st.fixed then              -- after Fix look: what its pass came to
+        if W.applyPending and W.applyPending() then return msg .. "  -  applying...", C.muted end
+        local half, total = {}, 0
+        for _, c in ipairs(characters()) do
+            local b = W.bodies and W.bodies(c)
+            total = total + (b and b.n or 0)
+            half[#half + 1] = halfDressed(c)
+        end
+        if #half > 0 then return msg .. "  -  only on " .. table.concat(half, ", "), C.warn end
+        if total > 0 then return string.format("%s  -  %d of %d bodies dressed", msg, total, total), C.good end
     end
     if msg ~= "" then return msg, C.text end
     if st.view == "outfits" and st.filter then
@@ -1605,6 +1630,7 @@ function M.openMenu()
     end
     panel.host:SetVisibility(SELF_INVISIBLE)
     M.open = true
+    if W.recount then pcall(W.recount) end      -- new characters since the last pass: count them
     st.presets = nil
     grabInput(pc)
     if draw(true) then log("menu open") end

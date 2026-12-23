@@ -293,6 +293,27 @@ try:
           'auto-wear:Altered Flower Suit: Main' in k and 'unseen:Altered Flower Suit: Main' not in k, list(k))
     check('  on screen now 5/5, worn', s['on_screen'][1] == {'slot': 'Altered Flower Suit: Main', 'variant': 'on',
                                                              'shown': 5, 'total': 5, 'worn': True}, s['on_screen'])
+    # 24 Dec: nine of Maelle's ten bodies at camp undressed, "1/1 asset(s); worn" all the same
+    g.live(143, 'pass (after map load): 287 change(s); 39 actor(s) in 297 ms')
+    g.live(143, '  bodies: Lune 11/11, Maelle 1/10')
+    g.live(143, '  not dressed: Maelle 9 of 10 bodies: BP_Character_Camp_Maelle_C_1 (not looked at), '
+                'BP_Character_Camp_Maelle_Relationship_Lvl2_C_1 (not looked at), +7 more')
+    g.live(143, '  on screen: Altered Flower Suit: Main = on: 1/1 asset(s); worn (Wear)')
+    m.poll_once()
+    p, on = keys(m).get('not-dressed:Maelle'), m.snapshot()['on_screen']
+    check('bodies without the picks -> warn naming the character, how many and the first of them',
+          p and p['level'] == 'warn' and "9 of Maelle's 10" in p['title'] + p['detail']
+          and 'BP_Character_Camp_Maelle_C_1' in p['detail'] and 'Fix look' in p['hint'] and len(on) == 1, (p, on))
+    g.live(143, 'pass (after Fix look): 0 change(s) - nothing loaded needed changing; 39 actor(s) in 99 ms')
+    g.live(143, '  bodies: Lune 11/11, Maelle 1/10')
+    g.live(143, '  not dressed: Maelle 9 of 10 bodies: BP_Character_Camp_Maelle_C_1 (not looked at), +8 more')
+    m.poll_once()
+    p = keys(m).get('not-dressed:Maelle')
+    check('  still so after the next pass: the same problem, seen twice', p and p['count'] == 2, p)
+    g.live(144, 'pass (after Fix look): 9 change(s); 48 actor(s) in 300 ms')
+    g.live(144, '  bodies: Lune 11/11, Maelle 10/10')
+    m.poll_once()
+    check('  and it goes away once all of them are dressed', 'not-dressed:Maelle' not in keys(m), list(keys(m)))
     p = k.get('empty-texture:Sciel:Color_MAIN:Sciel_Body_Color')
     check('empty texture filled -> info naming texture and source',
           p and p['level'] == 'info' and 'Sciel_Body_Color' in p['detail'] and "the mod's own" in p['detail']

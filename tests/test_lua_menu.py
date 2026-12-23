@@ -925,6 +925,7 @@ def main():
         end
       end
       walk(_G, 0)
+      _G.api = api
       api.fixLook = function() end
       api.lastFix = function() return { n = 1, tried = 1 } end''')
     G2.click('Fix look')
@@ -934,6 +935,42 @@ def main():
           '(it may do only the leader); your picks are applied again"', 'the game re-dressed' not in fx
           and 'asked the game to re-dress 1 (it may do only the leader); your picks are applied again' in fx,
           [x for x in fx.split('\n') if 'picks are' in x])
+    # 24 Dec: "worn, 1/1" in the menu while one of ten Maelles at camp wore it
+    L2.execute('''
+      BODY_N, BODY_OK, RECOUNTS = 10, 1, 0
+      api.bodies = function(c) return c == "Lune" and { n = BODY_N, ok = BODY_OK } or nil end
+      local old = api.recount
+      api.recount = function(...) RECOUNTS = RECOUNTS + 1 if old then return old(...) end end''')
+    G2.runLoops(2)
+    G2.click('Settings')
+    G2.click('Outfits')
+    G2.runLoops(2)
+    wears = G2.rowValue('Lune wears')
+    G2.click('Off', 'Outfit · Composite')
+    G2.runLoops(2)
+    G2.click('On', 'Outfit · Composite')
+    G2.runLoops(3)
+    pick = [x for x in G2.textsShown().split('\n') if 'try Fix look' in x]
+    seen = G2.RECOUNTS
+    G2.key('DEL')
+    G2.key('DEL')
+    check('opening the menu counts again if characters appeared since the last pass', G2.RECOUNTS == seen + 1 and G2.menuShown(),
+          (seen, G2.RECOUNTS))
+    check('  a pick\'s status names the undressed bodies instead of "pieces on screen"',
+          len(pick) == 1 and pick[0].endswith('only on 1 of 10 Lune bodies: try Fix look'), (pick, G2.textsShown()[:300]))
+    G2.click('Fix look')
+    G2.runLoops(12)
+    fixh = G2.textsShown()
+    L2.execute('BODY_OK = 10')
+    G2.click('Fix look')
+    G2.runLoops(12)
+    fixd, full = G2.textsShown(), G2.rowValue('Lune wears')
+    check('a character with undressed bodies: its "wears" row says how many show the picks, not the outfit\'s name',
+          wears == 'only on 1 of 10 Lune bodies' and 'only on' not in full, (wears, full))
+    check('  Fix look\'s status says what its pass came to: "only on 1 of 10 Lune bodies", then "10 of 10 bodies dressed"',
+          'only on 1 of 10 Lune bodies' in [x for x in fixh.split('\n') if 'picks are' in x][0]
+          and '10 of 10 bodies dressed' in fixd, ([x for x in fixh.split('\n') if 'picks are' in x],
+                                                  [x for x in fixd.split('\n') if 'picks are' in x]))
     check('  no call taken: "your picks are applied again (the game\'s own re-dress didn\'t respond)", as before',
           "your picks are applied again (the game's own re-dress didn't respond)" in fx0,
           [x for x in fx0.split('\n') if 'picks are' in x])

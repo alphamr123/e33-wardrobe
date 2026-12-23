@@ -104,6 +104,7 @@ Written by `scripts/gen_index.py` from the code. Do not edit by hand: run `pytho
 
 | File | What it is |
 |---|---|
+| `tests/game_bodies.json` | Data. |
 | `tests/make_fake_library.py` | Build a fake library with the folder layout of the multi-variant mod in tools/rules (dummy paks, valid tiny .utoc) |
 | `tests/render_menu.py` | Render the in-game menu to PNG files, to look at layout changes without the game (needs lupa and a Chromium; see docs/DEVELOPMENT.md) |
 | `tests/run_suites.py` | Run every test suite: python tests/run_suites.py (or: pytest) |
@@ -116,6 +117,7 @@ Written by `scripts/gen_index.py` from the code. Do not edit by hand: run `pytho
 | `tests/test_lua_clean.py` | Clean: blood and dirt off the characters (needs lupa) |
 | `tests/test_lua_coverage.py` | Which actors get swapped, for which character, and which pick wins (needs lupa) |
 | `tests/test_lua_dispatch.py` | Threading model (needs lupa): after start-up nothing is queued to the game thread from anywhere |
+| `tests/test_lua_game_list.py` | The game's own outfits and characters against main.lua's "whose body is this?" rules (needs lupa) |
 | `tests/test_lua_menu.py` | In-game menu (Scripts/menu.lua) against a mock UE4SS + UMG (needs lupa) |
 | `tests/test_lua_mock.py` | Run E33Wardrobe/Scripts/main.lua against a mock UE4SS API (needs: pip install lupa) |
 | `tests/test_lua_mock_real.py` | Stricter variant of test_lua_mock.py: the mock follows RE-UE4SS source behaviour |
@@ -339,6 +341,8 @@ Where the in-game mod is entered from the game (UE4SS registrations).
 | live | `^WATCHDOG: the game thread ran again after (?P<s>\d+) s$` | handled by _watchdog_resumed |
 | live | `^hitch: (?:a frame took (?P<frame>\d+) ms \(mod work in the tick before: (?P<before>\d+) ms(?:.*?BeginPlay hook meanwhile: (?P<bp>\d+))?\|the mod's own work took (?P<own>\d+))` | handled by _hitch |
 | live | `^Auto Wear: (?P<slot>.+) doesn't fit what (?P<char>.+?) wears; worn in place of it` | handled by _autowear |
+| live | `^bodies: (?P<list>\S+ \d+/\d+(?:, \S+ \d+/\d+)*)$` | handled by _bodies |
+| live | `^not dressed: (?P<char>\S+) (?P<n>\d+) of (?P<all>\d+) bodies: (?P<which>.+)$` | {n} of {char}'s {all} bodies here don't show your picks |
 | live | `^change \S+ \[(?P<char>[^\]]*)\]\.\S+: mat\d+ texture (?P<param>.+?): empty \(the mod's material points at a texture it doesn't have\) -> (?P<tex>\S+)(?: \((?P<src>[^)]*)\))?` | Filled in a missing texture for {char} |
 | live | `^change \S+ \[(?P<char>[^\]]*)\]\.\S+: mat(?P<idx>\d+) empty \(the mod's mesh has no material for slot (?P<slot>[^)]*)\) and nothing to fill it with` | An outfit part shows grey: the mod's mesh has no material for slot {slot} |
 | live | `^change \S+ \[(?P<char>[^\]]*)\]\.\S+: mat(?P<idx>\d+) empty \(the mod's mesh has no material for slot (?P<slot>[^)]*)\) -> (?P<mat>\S+)(?: \((?P<src>[^)]*)\))?` | Filled an empty material slot on {char}'s outfit |

@@ -343,6 +343,12 @@ RULES = [
          r" ms(?:.*?BeginPlay hook meanwhile: (?P<bp>\d+))?|the mod's own work took (?P<own>\d+))", special='_hitch'),
     Rule('live', 'Auto Wear: ', r"^Auto Wear: (?P<slot>.+) doesn't fit what (?P<char>.+?) wears; worn in place of it",
          special='_autowear'),
+    # How many of each character's bodies show the picks (after every pass that had any)
+    Rule('live', 'bodies: ', r'^bodies: (?P<list>\S+ \d+/\d+(?:, \S+ \d+/\d+)*)$', special='_bodies'),
+    Rule('live', 'not dressed: ', r'^not dressed: (?P<char>\S+) (?P<n>\d+) of (?P<all>\d+) bodies: (?P<which>.+)$', 'warn',
+         "{n} of {char}'s {all} bodies here don't show your picks",
+         "{n} of {char}'s {all} bodies in this scene were left out of the last pass or kept the game's outfit: {which}",
+         'Press Fix look in the menu. If it stays, press Ctrl+F9 in that scene and send report.txt.', 'not-dressed:{char}'),
     Rule('live', 'empty (the mod', r'^change \S+ \[(?P<char>[^\]]*)\]\.\S+: mat\d+ texture (?P<param>.+?): empty '
          r"\(the mod's material points at a texture it doesn't have\) -> (?P<tex>\S+)(?: \((?P<src>[^)]*)\))?",
          'info', 'Filled in a missing texture for {char}',
@@ -1087,6 +1093,13 @@ class Monitor:
         self._put('auto-wear:' + slot, 'info', f'Auto Wear put on {slot}',
                   f"It's made for another outfit than the one {char} wears, so it is worn in place of that outfit.",
                   f"To keep {char}'s own outfit, switch Wear off on that row.", dt)
+        return True
+
+    def _bodies(self, m, text, src, dt):
+        """The count of a new pass: a character that is complete, or no longer here, is no problem."""
+        half = {c for c, ok, n in re.findall(r'(\S+) (\d+)/(\d+)', m.group('list')) if ok != n}
+        for key in [k for k in self.problems if k.startswith('not-dressed:') and k.split(':', 1)[1] not in half]:
+            self.problems.pop(key)
         return True
 
     def _ue_lua(self, m, text, src, dt):

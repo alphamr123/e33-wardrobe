@@ -88,8 +88,13 @@ candidates for an empty material slot (book ch 18).
 the outfit on `CharacterMesh0`. Re-created after battles; found by the 2 s watch.
 
 **Pass**: one run over every skin actor and every actor showing a replaced mesh (`runApply`), after
-a pick, a map load or Fix look. While something is worn, also every party character's body, whatever
-mesh it shows (`TRACE.partyActor`). **Re-check**: a look at newly spawned actors, or skin actors the
+a pick, a map load or Fix look. Once something is picked, also every party character's body, whatever
+mesh it shows (`TRACE.partyActor`).
+
+**Bodies (count)**: how many of a character's bodies in the map show what is picked, counted after
+every pass (`TRACE.countBodies`): the "bodies:" and "not dressed:" lines, the menu's "only on 1 of 10
+Maelle bodies", BODIES in `dump.txt`. Found by class name, not by the rule the pass uses, so it also
+sees bodies a pass left out. **Re-check**: a look at newly spawned actors, or skin actors the
 game shows again (pooled; `SPAWN.linked`), about 1 s and 3 s later (`recheckPending`).
 
 **Shown again**: a known skin actor (`KNOWN_SKINS`) the game shows again as the same object; it gets
@@ -104,7 +109,7 @@ on paper, about 65 ms in game (book ch 16). The mod's timers (`later`, `SCHED`) 
 
 **Look (actor look)**: one `applyToActor` call on one actor. Counted in the `stats` line.
 
-**Fix look**: asks the game to re-dress every character (`ApplyCurrentCharacterSkin` on each skin component, cutscene ones skipped), then a pass. On 17 Nov the game re-dressed only Lune, the character shown.
+**Fix look**: asks the game to re-dress the party characters (`ApplyCurrentCharacterSkin` on each skin component; camp and cutscene copies, enemies and NPCs skipped), then a pass. On 17 Nov the game re-dressed only Lune, the character shown.
 
 **Clean**: blood and dirt off the characters (zero masks).
 

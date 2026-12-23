@@ -367,10 +367,56 @@ def main():
     check('24 Dec camp: Maelle in the Alicia outfit (an enemy\'s mesh) wears the mod outfit',
           mesh(camp).startswith('/Game/ZWMAEL0001/') and mesh(rel).startswith('/Game/ZWMAEL0001/'), (mesh(camp), mesh(rel)))
     check('  and so does the companion walking behind the leader', mesh(comp).startswith('/Game/ZWMAEL0001/'), mesh(comp))
+    live = lambda: open(os.path.join(mod, 'live_log.txt'), encoding='utf-8').read().splitlines()
+    last = lambda what: ([x for x in live() if what in x] or [''])[-1]
+    check('  the pass counts bodies, not characters: all 3 of Maelle\'s (not the enemy, the NPC, the statue)',
+          'Maelle 3/3' in last('  bodies: ') and W.bodies('Maelle').ok == 3 and W.bodies('Maelle').n == 3, last('  bodies: '))
     check('  an enemy showing the same mesh is left alone', mesh(enemy) == ALICIA, mesh(enemy))
     check('  and so is a part that isn\'t a body', mesh(prop) == ALICIA, mesh(prop))
     check('  and so is an NPC whose Blueprint is kept with the party\'s', mesh(npc) == ALICIA, mesh(npc))
     L.eval('function(b) b._mesh = get("%s") end' % ALICIA)(camp)
+    # the count reads what the bodies show, so one the game changed after the pass is seen as such
+    W.recount(True)
+    G.settle()
+    b = W.bodies('Maelle')
+    check('  a body the game put back on its own mesh: "2 of 3", with its name and what it shows',
+          b.ok == 2 and b.n == 3 and 'not dressed: Maelle 1 of 3 bodies: BP_Character_Camp_Maelle_C_1 (shows '
+          'SK_Alicia_Placeholder)' in last('not dressed: '), (b.ok, b.n, last('not dressed: ')))
+    W.fixLook()
+    G.settle(); G.tickGT(40)
+    check('  after Fix look the count is complete again', W.bodies('Maelle').ok == 3 and 'Maelle 3/3' in last('  bodies: '),
+          last('  bodies: '))
+    # a copy whose Blueprint is kept where the mod doesn't look: not dressed, but no longer unnoticed
+    odd = act('/Game/Levels/Camp/Actors/BP_Character_Camp_Maelle_Quest_9', 'CharacterMesh0')
+    W.applyAll(); G.settle()
+    b = W.bodies('Maelle')
+    check('24 Dec: a body no pass looked at makes the count incomplete ("worn, 1/1" said nothing)',
+          mesh(odd) == ALICIA and b.ok == 3 and b.n == 4 and 'not dressed: Maelle 1 of 4 bodies: '
+          'BP_Character_Camp_Maelle_Quest_9_C_1 (not looked at)' in last('not dressed: '), (mesh(odd), b.ok, b.n, last('not dressed: ')))
+    cmd(None, t(['dump']))
+    dt = open(os.path.join(mod, 'dump.txt'), encoding='utf-8').read()
+    un = dt.split('BODIES')[1].split('WARDROBE CHECK')[0] if 'BODIES' in dt else ''
+    check('  dump.txt counts them too, and lists every body the pass did not look at, enemies included',
+          'Maelle 3 of 4' in un and 'BP_Character_Camp_Maelle_Quest_9_C_1' in un and 'BP_Enemy_Alicia_C_1' in un
+          and 'BP_Character_Camp_Maelle_C_1' not in un, un[:600])
+    L.execute('table.remove(COMPS)')
+    # a copy the game keeps putting its own mesh back on: counted, with that reason
+    for _ in range(5):
+        L.eval('function(b) b._mesh = get("%s") end' % ALICIA)(camp)
+        W.applyAll(); G.settle()
+    check('  one the game keeps putting its own mesh back on is counted, with that reason',
+          'not dressed: Maelle 1 of 3 bodies: BP_Character_Camp_Maelle_C_1 (the game keeps putting its own mesh back)'
+          in last('not dressed: '), last('not dressed: '))
+    # new characters after the pass: the count is out of date, so the menu isn't given it
+    was = W.bodies('Maelle')
+    L.eval('function(a) IN_GT = true; BEGINPLAY({ get = function() return a end }); IN_GT = false end')(L.eval('newPawn')()[0])
+    L.execute('table.remove(COMPS)')
+    G.tickGT(20)
+    check('  after a new character appeared the old count is not shown', was is not None and W.bodies('Maelle') is None,
+          (was, W.bodies('Maelle')))
+    W.recount()
+    G.settle()
+    check('  until it is counted again (the menu does when it opens)', W.bodies('Maelle') is not None)
     W.fixLook()
     G.settle(); G.tickGT(40)
     check('  Fix look dresses her again when the game put its own mesh back', mesh(camp).startswith('/Game/ZWMAEL0001/'), mesh(camp))
@@ -428,6 +474,31 @@ def main():
           and ('Fix look: asked the game to re-dress 1 of 1 character(s); the game may re-dress only the one it '
           'shows') in G.getlog() and 'after Fix look' in
           open(os.path.join(mod, 'live_log.txt'), encoding='utf-8').read(), G.REDRESSED)
+    # PC 24 Dec, battle: "asked the game to re-dress 7 of 9 character(s)", three of them enemies
+    L.execute('''
+      ASKED = {}
+      local function skinComp(classPath, name)
+        local leaf = classPath:match("([^/]+)$")
+        local cls = new("BlueprintGeneratedClass", classPath .. "." .. leaf .. "_C")
+        cls._super = { GetFName = function() return { ToString = function() return "Character" end } end,
+                       IsValid = function() return true end, GetSuperStruct = function() return nil end }
+        local o = new(leaf .. "_C", "/Game/Map.PersistentLevel." .. leaf .. "_C_1", {},
+                      { K2_GetComponentsByClass = function() return TArray({}) end })
+        o._class = cls
+        return new("BP_CharacterSkinComponent_C", "/Game/Map.PersistentLevel." .. leaf .. "_C_1.BP_CharacterSkinComponent", {},
+          { ApplyCurrentCharacterSkin = function() ASKED[#ASKED + 1] = leaf end, GetOwner = function() return o end })
+      end
+      ALLSC = { SKINCOMP, skinComp("/Game/Characters/Heros/Maelle/BP_Maelle_Battle"),
+                skinComp("/Game/Characters/Enemies/Portier/BP_EnemyBattle_Portier") }
+      local fao = FindAllOf
+      function FindAllOf(n) if n == "BP_CharacterSkinComponent_C" then return ALLSC end return fao(n) end''')
+    W.fixLook()
+    G.settle(); G.runDelayed()
+    check('Fix look asks party characters only, and says how many others it left',
+          list(G.ASKED.values()) == ['BP_Maelle_Battle'] and W.lastFix().n == 2
+          and 'asked the game to re-dress 2 of 2 character(s)' in G.getlog() and '1 enemy or NPC not asked' in G.getlog(),
+          (list(G.ASKED.values()), W.lastFix().n, [x for x in G.getlog().splitlines() if 'asked the game' in x][-1:]))
+    L.execute('ALLSC = { SKINCOMP }')
     # PC: ApplyCurrentCharacterSkin failed on every skin component ("0 of 13") in every session
     L.execute('SKINCOMP._f.ApplyCurrentCharacterSkin = function() error("Function not found") end')
     cmd(None, t([str(idx['I/Main']), '1']))

@@ -452,15 +452,33 @@ def memo_white_box(check):
         local f = arh.IsAssetLoaded
         arh.IsAssetLoaded = nil
         local find = TRACE_T.inMemory or function() end
-        OLD1 = find("/Game/Characters/Lune/Chic/T_NotLoaded", "T_NotLoaded")
-        OLD2 = find("/Game/Characters/Lune/Chic/T_NotLoaded", "T_NotLoaded")
+        local function ask() return find("/Game/Characters/Lune/Chic/T_NotLoaded", "T_NotLoaded") end
+        SCANS = {}
+        ask() ask()                               -- two without an answer, then one with
+        arh.IsAssetLoaded = f
+        ask()
+        arh.IsAssetLoaded = nil
+        NOANS1, NOANS2 = ask(), ask()
+        NOANS_SCANS, NOANS_OLD = #SCANS, TRACE_T.oldFind
+        OLD1, OLD2 = ask(), ask()
         arh.IsAssetLoaded = f
         TRACE_T.oldFind = nil
       end'''))
     lvm = open(os.path.join(mod, 'live_log.txt'), encoding='utf-8').read()
-    check('  without IsAssetLoaded the old lookup is used and the live log says so once',
+    check('  without IsAssetLoaded (3 in a row) the old lookup is used and the live log says so once',
           G.OLD1 is not None and G.OLD2 is not None and lvm.count('lookup: IsAssetLoaded gives no answer') == 1,
           (G.OLD1, G.OLD2, lvm.count('lookup:')))
+    check('  one or two missing answers count as "not in memory": no search, the new lookup stays (24 Dec review)',
+          G.NOANS1 is None and G.NOANS2 is None and G.NOANS_SCANS == 0 and not G.NOANS_OLD,
+          (G.NOANS1, G.NOANS2, G.NOANS_SCANS, G.NOANS_OLD))
+    # the one search left (a part an outfit's Blueprint doesn't have): each one is in the live log
+    gt(L.eval('''function()
+        TRACE_T.tmpl = {}
+        for _ = 1, 3 do UPVAL("classTemplates")(ACTORS[1]._class, { "NoSuchPart" }) end
+      end'''))
+    ps = [x for x in open(os.path.join(mod, 'live_log.txt'), encoding='utf-8').read().splitlines() if 'part search: ' in x]
+    check('  a part its Blueprint lacks: one "part search" line with the time it took, not one per look',
+          len([x for x in ps if ' has no NoSuchPart (every object searched, ' in x and x.endswith(' ms)')]) == 1, ps)
     # the skin component's hook links a skin to its character mid-call (SPAWN.linked): asked again
     # in the same call, the skin and the walking character have that character, not the "unknown"
     # kept a moment before
