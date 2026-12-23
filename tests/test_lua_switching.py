@@ -369,9 +369,8 @@ def memo_white_box(check):
           G.BEFORE_LOAD is True and G.AFTER_LOAD is False, (G.BEFORE_LOAD, G.AFTER_LOAD))
     check('  an asset found in memory (0 ms) keeps them (fix14: the mod\'s own assets are asked of GetAsset)',
           G.AFTER_FIND is True, G.AFTER_FIND)
-    # fix14 review: a game asset may be streaming in; GetAsset would load it synchronously on the game
-    # thread. It is found first and, still loading, left for later; only the mod's relocated copies
-    # (never streamed by the game) go straight to GetAsset.
+    # A game asset that is still streaming in is never used half loaded. Until 24 Dec it was looked up
+    # with StaticFindObject first; when it wasn't in memory at all, that search crashed the game.
     gt(L.eval('''function()
         local loadObj = UPVAL("loadObj")
         local arh = StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers")
@@ -388,10 +387,80 @@ def memo_white_box(check):
         for _, p in ipairs(SF) do if p:find("ZWBLUE001") then OWN_SFO = OWN_SFO + 1 end end
         arh.GetAsset, StaticFindObject = g, sfo
       end'''))
-    check('a game asset that is still loading: not handed to GetAsset (no synchronous load), left for later',
-          G.STREAMING is None and G.GA_STREAMING == 0, (G.STREAMING, G.GA_STREAMING))
+    check('a game asset that is still loading: not used, left for the next look; no StaticFindObject',
+          G.STREAMING is None and not [p for p in L.eval('SF').values() if p.startswith('/Game/')],
+          (G.STREAMING, list(L.eval('SF').values())))
     check('  the mod\'s own relocated asset: GetAsset straight away, no StaticFindObject',
           G.OWN is not None and G.OWN_SFO == 0, (G.OWN, G.OWN_SFO))
+    # PC 24 Dec 00:18:12 and 10 Nov: the search for a game mesh that wasn't in memory
+    gt(L.eval('''function()
+        local loadObj, B = UPVAL("loadObj"), UPVAL("B")
+        local arh = StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers")
+        asset("Texture2D", "/Game/Characters/Lune/Chic/T_NotLoaded", "T_NotLoaded")
+        SCANS = {}
+        NOTLOADED = loadObj("/Game/Characters/Lune/Chic/T_NotLoaded", "T_NotLoaded")
+        SCANS_NL = #SCANS
+        NOWHERE = loadObj("/Game/Characters/Lune/Chic/T_Nowhere", "T_Nowhere")
+        NOWHERE2 = loadObj("/Game/Characters/Lune/Chic/T_Nowhere", "T_Nowhere")
+        SCANS_NW = #SCANS
+        -- inside the game's own dress call: a class in memory only, never a load
+        asset("BlueprintGeneratedClass", "/Game/ZWLATE001/BP_Late", "BP_Late_C")
+        local g = arh.GetAsset
+        GA = 0
+        arh.GetAsset = function(self, ad) GA = GA + 1; return g(self, ad) end
+        B.kslObj = { Conv_ClassToSoftClassReference = function(_, c) return { _soft = c._path } end }
+        SOFT_LATE = B.softFor("/Game/ZWLATE001/BP_Late", "BP_Late_C", true)
+        GA_LATE = GA
+        arh.GetAsset = g
+        local late = get("/Game/ZWLATE001/BP_Late.BP_Late_C")
+        late._f.HasAnyFlags = function(self, m) return (m & 0x8000) ~= 0 end      -- BeginDestroyed
+        SOFT_DYING = B.softFor("/Game/ZWLATE001/BP_Late", "BP_Late_C", true)
+        late._f.HasAnyFlags = nil
+        SOFT_READY = B.softFor("/Game/ZWLATE001/BP_Late", "BP_Late_C", true)
+        SCANS_SOFT = #SCANS
+        B.kslObj, B.built = nil, {}
+      end'''))
+    check('24 Dec crash: a game asset that isn\'t in memory is loaded without a StaticFindObject search',
+          G.NOTLOADED is not None and G.SCANS_NL == 0, (G.NOTLOADED, G.SCANS_NL))
+    check('  one that doesn\'t exist: nil, no search either, and said once',
+          G.NOWHERE is None and G.NOWHERE2 is None and G.SCANS_NW == 0
+          and G.getlog().count('could not load /Game/Characters/Lune/Chic/T_Nowhere.T_Nowhere') == 1,
+          (G.NOWHERE, G.SCANS_NW, G.getlog()[-300:]))
+    check('  inside the game\'s dress call: a class not in memory is neither searched for nor loaded; one in memory is used',
+          G.SOFT_LATE is None and G.GA_LATE == 0 and G.SCANS_SOFT == 0 and G.SOFT_READY is not None,
+          (G.SOFT_LATE, G.GA_LATE, G.SCANS_SOFT, G.SOFT_READY))
+    check('  nor is one in memory that the game is destroying', G.SOFT_DYING is None, G.SOFT_DYING)
+    # the skin component's class not loaded (title screen, a map without characters): each actor looked
+    # at made UE4SS search for it
+    gt(L.eval('''function()
+        SCANS = {}
+        NOSC = #TRACE_T.skinComps(ACTORS[1])
+        SCANS_SC = #SCANS
+        SCANS = {}
+        -- the body component every character has from the engine is no part of the Blueprint
+        local cls = ACTORS[1]._class
+        UPVAL("classTemplates")(cls, { "CharacterMesh0" })
+        SCANS_CM = #SCANS
+        SCANS = {}
+      end'''))
+    check('  the skin component\'s class isn\'t searched for while it isn\'t loaded', G.NOSC == 0 and G.SCANS_SC == 0,
+          (G.NOSC, G.SCANS_SC))
+    check('  "CharacterMesh0" (the engine\'s own component) is not looked up as a Blueprint part', G.SCANS_CM == 0, G.SCANS_CM)
+    # the game's IsAssetLoaded missing or giving no answer: the old lookup, said once
+    gt(L.eval('''function()
+        local arh = StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers")
+        local f = arh.IsAssetLoaded
+        arh.IsAssetLoaded = nil
+        local find = TRACE_T.inMemory or function() end
+        OLD1 = find("/Game/Characters/Lune/Chic/T_NotLoaded", "T_NotLoaded")
+        OLD2 = find("/Game/Characters/Lune/Chic/T_NotLoaded", "T_NotLoaded")
+        arh.IsAssetLoaded = f
+        TRACE_T.oldFind = nil
+      end'''))
+    lvm = open(os.path.join(mod, 'live_log.txt'), encoding='utf-8').read()
+    check('  without IsAssetLoaded the old lookup is used and the live log says so once',
+          G.OLD1 is not None and G.OLD2 is not None and lvm.count('lookup: IsAssetLoaded gives no answer') == 1,
+          (G.OLD1, G.OLD2, lvm.count('lookup:')))
     # the skin component's hook links a skin to its character mid-call (SPAWN.linked): asked again
     # in the same call, the skin and the walking character have that character, not the "unknown"
     # kept a moment before

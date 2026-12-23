@@ -781,27 +781,83 @@ end
 -- GetAsset finds an asset already in memory or loads it: 0-1 ms on PC. Until fix14 StaticFindObject
 -- came first, and every asset it didn't find cost 13 ms (small maps) to 27 ms (world map) - it
 -- seems to search all objects - although GetAsset then had most of them at once (PC, 15 Oct: 179
--- such lookups made up most of the 150-360 ms looks). StaticFindObject is only the last resort.
+-- such lookups made up most of the 150-360 ms looks).
+-- StaticFindObject is not used for assets at all since 24 Dec: when the name isn't in memory, UE4SS
+-- walks every object of the game and reads each one's outer, and at a battle start (objects being
+-- made and freed) that crashed the game (PC 10 Nov 01:13 and 24 Dec 00:18, both in
+-- UObject::GetOutermost under StaticFindObject, both for the game's own SK_Sciel_Bikini_B_Skin,
+-- asked for by Wear.pickDonor). Only names that are always in memory (/Script/...) and the parts of
+-- a loaded Blueprint class (classTemplates) are still looked up with it.
 -- "loading" is logged before the first use of an asset in a map (a hang there names it).
 local ARH, FAILED = nil, {}
 TRACE.used = {}                 -- assets asked for in this map (cleared on map load)
+TRACE.SKINCOMP = { "/Game/Gameplay/CharacterCustomization/Blueprints/BP_CharacterSkinComponent",
+                   "BP_CharacterSkinComponent_C" }
+TRACE.arh = function()
+    if not valid(ARH) then ARH = StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers") end
+    return valid(ARH) and ARH or nil
+end
+TRACE.askLoaded = function(arh, pkg, obj)      -- the game's answer: pcall's ok, true/false (or the error)
+    step("IsAssetLoaded " .. pkg .. "." .. obj)
+    return pcall(function() return arh:IsAssetLoaded({ PackageName = fname(pkg), AssetName = fname(obj) }) end)
+end
+-- An asset or Blueprint class that is in memory and safe to read, else nil. Never loads it. The
+-- game's IsAssetLoaded (read in its exe: the same routine as GetAsset, told not to load) looks up
+-- the package, only if it is fully loaded, then the asset right under it. It doesn't find parts of
+-- an asset ("BP_X_C:Body_GEN_VARIABLE").
+-- If it gives no answer, or is wrong about a class known to be loaded (TRACE.checkLookup), the old
+-- lookup is used for the rest of the session, and the live log says so.
+TRACE.inMemory = function(pkg, obj)
+    local full = pkg .. "." .. obj
+    local arh = TRACE.arh()
+    if arh and not TRACE.oldFind then
+        local ok, there = TRACE.askLoaded(arh, pkg, obj)
+        if ok and there == false then return nil end
+        if ok and there == true then
+            local okg, o = pcall(function() return arh:GetAsset({ PackageName = fname(pkg), AssetName = fname(obj) }) end)
+            return okg and valid(o) and alive(o, true) and o or nil
+        end
+        TRACE.oldFind = true
+        live("lookup: IsAssetLoaded gives no answer (%s): StaticFindObject from now on (it can crash at a battle start)",
+            tostring(there):match("^[^\n]*"))
+    end
+    step("StaticFindObject " .. full)
+    local o = StaticFindObject(full)
+    return valid(o) and alive(o, true) and o or nil
+end
+-- Once per session: is IsAssetLoaded right about a class that is loaded, and about a name that
+-- doesn't exist? (No mock can tell what the game answers.)
+TRACE.checkLookup = function(pkg, obj)
+    if TRACE.oldFind or TRACE.lookupChecked then return end
+    TRACE.lookupChecked = true
+    local yes = TRACE.inMemory(pkg, obj)
+    if TRACE.oldFind or not TRACE.arh() then return end  -- no answer: said there
+    local okn, no = TRACE.askLoaded(TRACE.arh(), "/Game/E33WardrobeLookupTest/Missing", "Missing")
+    no = not okn or no ~= false                         -- the answer itself: GetAsset would hide a wrong yes
+    if yes and not no then
+        live("lookup check: ok (IsAssetLoaded finds %s, and not a name that doesn't exist)", obj)
+    else
+        TRACE.oldFind = true
+        live("lookup check: FAILED (%s %s, a missing name %s): StaticFindObject from now on (it can crash at a battle start)",
+            obj, yes and "found" or "not found", no and "found" or "not found")
+    end
+end
 local function loadObj(pkg, obj)
     local full = pkg .. "." .. obj
     if not TO_ORIGINAL[pkg:lower()] then
-        -- a game asset (not one of the mod's relocated copies, which the game never streams) may be
-        -- streaming in right now: GetAsset would load it synchronously on the game thread. Found
-        -- and still loading = not now, as before fix14. These are mostly in memory (cheap hits).
-        step("StaticFindObject " .. full)
-        local o = StaticFindObject(full)
-        if valid(o) then return alive(o) and o or nil end
+        -- a game asset (not one of the mod's relocated copies): mostly in memory. One the game is
+        -- streaming in right now counts as not in memory, and GetAsset below finishes loading it on
+        -- the game thread. Until 24 Dec such an asset was left for a later look, but telling it from
+        -- one that isn't loaded took the search that crashed; "slow GetAsset" shows if it costs time.
+        local o = TRACE.inMemory(pkg, obj)
+        if o then return o end
     end
     if FAILED[full] then return nil end
     if liveF and not TRACE.used[full] then live("    loading %s", full) end
     local first = not TRACE.used[full]
     TRACE.used[full] = true
     local t0 = os.clock()
-    if not valid(ARH) then ARH = StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers") end
-    if valid(ARH) then
+    if TRACE.arh() then
         step("GetAsset " .. full)
         local ok, r = pcall(function() return ARH:GetAsset({ PackageName = fname(pkg), AssetName = fname(obj) }) end)
         -- a real load runs engine code: nothing read before is kept. An asset already in memory
@@ -816,10 +872,10 @@ local function loadObj(pkg, obj)
         end
     end
     step("load (LoadAsset) " .. full)
-    pcall(LoadAsset, full)
-    step("StaticFindObject " .. full)
-    local o = StaticFindObject(full)
-    if valid(o) then return alive(o, true) and o or nil end
+    local okl, o = pcall(LoadAsset, full)               -- UE4SS returns the asset, if it found it
+    if okl and valid(o) then return alive(o, true) and o or nil end
+    o = TRACE.inMemory(pkg, obj)
+    if o then return o end
     FAILED[full] = true
     log("could not load %s", full)
     return nil
@@ -1123,13 +1179,18 @@ end
 -- An actor's skin components (BP_CharacterSkinComponent_C and its cutscene child), from its own
 -- component list, never through its properties: camp characters hold theirs in a Blueprint
 -- property, and reading camp Blueprint properties by name crashed UE4SS twice (see meshComponents).
--- The component class is looked up each time (a Blueprint class: no address kept across frames).
+-- The component class is looked up once per game-thread call (a Blueprint class: no address kept
+-- across frames).
 TRACE.skinComps = function(o)
     return TRACE.once("skinComps", o, function()
+        local memo = TRACE.memo
+        local c = memo and memo.skinComp
+        if c == nil then
+            c = TRACE.inMemory(TRACE.SKINCOMP[1], TRACE.SKINCOMP[2]) or false
+            if memo then memo.skinComp = c end
+        end
+        if not c then return {} end
         step("skin components: K2_GetComponentsByClass")
-        local okc, c = pcall(StaticFindObject,
-            "/Game/Gameplay/CharacterCustomization/Blueprints/BP_CharacterSkinComponent.BP_CharacterSkinComponent_C")
-        if not (okc and valid(c)) then return {} end
         local ok, arr = pcall(function() return o:K2_GetComponentsByClass(c) end)
         local out = {}
         for _, sc in ipairs(ok and arrayItems(arr) or {}) do if valid(sc) then out[#out + 1] = sc end end
@@ -2162,12 +2223,15 @@ end
 -- doesn't work in UE4SS (it looks names up in the instance layout), but cooked templates are
 -- named subobjects "<Class path>:<Var>_GEN_VARIABLE".
 -- Components the game creates at run time ("GroomComponent_2147317866") have no template, and
--- every lookup that finds nothing costs 13-27 ms (see loadObj): they are skipped, and what a class
--- has (or hasn't) is kept for the map (TRACE.tmpl, cleared on map load).
+-- every lookup that finds nothing costs 13-27 ms and can crash (see loadObj): they are skipped, as is
+-- CharacterMesh0 (every character has it from the engine: never a Blueprint's own part), and what a
+-- class has (or hasn't) is kept for the map (TRACE.tmpl, cleared on map load). A part the class
+-- really lacks is still searched for once per map: nothing safe finds parts (IsAssetLoaded doesn't;
+-- a soft reference with a sub-path would make UE4SS copy its string, untested).
 TRACE.tmpl = {}
 -- Once per session, 9 s after the first map that isn't the title screen: what a lookup costs in
--- game, to check the reason for fix14 (StaticFindObject finding nothing: 13-27 ms each, GetAsset
--- of an asset in memory: ~0 ms). If both come out near 0 ms, that reason was wrong.
+-- game. It also timed a StaticFindObject that finds nothing (PC 23 Dec: 16.0 ms, found: 0.0, GetAsset
+-- 0.0: fix14's reason held) until 24 Dec, when that search turned out to be what crashed (loadObj).
 TRACE.speedTest = function()
     if TRACE.speedDone then return end
     TRACE.speedDone = true
@@ -2176,7 +2240,6 @@ TRACE.speedTest = function()
         for _ = 1, 5 do pcall(f) end
         return (os.clock() - t0) * 1000 / 5
     end
-    local miss = each(function() return StaticFindObject("/Game/E33WardrobeSpeedTest/Missing.Missing") end)
     local hit = each(function() return StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers") end)
     local get = -1
     local arh = StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers")
@@ -2186,8 +2249,8 @@ TRACE.speedTest = function()
                                   AssetName = fname("WorldGridMaterial") })
         end)
     end
-    live("speed test: StaticFindObject, not found: %.1f ms; found: %.1f ms; GetAsset of an asset in memory: %.1f ms "
-        .. "(each, mean of 5)", miss, hit, get)
+    live("speed test: StaticFindObject, found: %.1f ms; GetAsset of an asset in memory: %.1f ms (each, mean of 5)",
+        hit, get)
 end
 
 local function classTemplates(bpClass, names)
@@ -2196,7 +2259,7 @@ local function classTemplates(bpClass, names)
     if not cpath then return out end
     local addr = bpClass:GetAddress()
     for _, n in ipairs(names) do
-        if not n:find("_%d%d%d%d%d%d+$") then
+        if n ~= "CharacterMesh0" and not n:find("_%d%d%d%d%d%d+$") then
             local key = cpath .. ":" .. n
             local c = TRACE.tmpl[key]
             -- a hit is checked by name too: an unloaded class's template address can be reused
@@ -2314,13 +2377,9 @@ local function applyToActor(actor, doneComps)
             end
         end
     end
-    local ownTemplates                          -- the live class's own (vanilla) component setup
-    local function vanillaMesh(name)
-        if ownTemplates == nil then
-            local names = {}
-            for _, e in ipairs(comps) do table.insert(names, e.name) end
-            ownTemplates = classTemplates(clsObj, names)
-        end
+    local ownTemplates = {}                     -- the live class's own (vanilla) component setup
+    local function vanillaMesh(name)            -- only the part asked for (a part it lacks: a search)
+        if ownTemplates[name] == nil then ownTemplates[name] = classTemplates(clsObj, { name })[name] or false end
         local t = ownTemplates[name]
         return t and getMesh(t) or nil
     end
@@ -2587,7 +2646,7 @@ local function applyToActor(actor, doneComps)
             -- up every part of the 13 cutscene NPCs' classes made the pass 458 ms instead of 55
             -- (StaticFindObject of a part that isn't loaded: ~17 ms each)
             step("Fix look: the game's empty slots")
-            local own = ownTemplates and ownTemplates[e.name] or classTemplates(clsObj, { e.name })[e.name]
+            local own = ownTemplates[e.name] or classTemplates(clsObj, { e.name })[e.name]
             pcall(Wear.emptyBack, comp, defaults, nil, nil, own)
         end
         local ok, n = pcall(function() return comp:GetNumMaterials() end)
@@ -3821,6 +3880,7 @@ do
         end)
         return fn
     end
+    TRACE.findFunction = findFunction
 
     local function learnFixArgs(c)
         if FIX_ARGS ~= nil then return FIX_ARGS end
@@ -4448,11 +4508,15 @@ SPAWN.compHook = function(ctx, body, face)
 end
 SPAWN.hookComponent = function()
     if SPAWN.compHooked then return end
-    local ok, err = pcall(RegisterHook, SPAWN.COMP_FN, SPAWN.compHook)
+    local ok, err = false, "its class isn't loaded"
+    -- asked only once the class is there: UE4SS searches every object for a function it can't find
+    if TRACE.inMemory(TRACE.SKINCOMP[1], TRACE.SKINCOMP[2]) then
+        ok, err = pcall(RegisterHook, SPAWN.COMP_FN, SPAWN.compHook)
+    end
     if ok then
         SPAWN.compHooked = true
         live("component hook: ready (OnSkinAssignCompleted)")
-    elseif not SPAWN.compTold then                  -- usually: the class isn't loaded yet
+    elseif not SPAWN.compTold then
         SPAWN.compTold = true
         live("component hook: not yet (%s); tried again after each map load",
             tostring(err):match("^[^\n]*") or "?")
@@ -4603,8 +4667,7 @@ B.softFor = function(pkg, obj, noLoad)  -- a soft reference to a loaded class, m
     if not k then return nil end
     local cls
     if noLoad then
-        local o = StaticFindObject(pkg .. "." .. obj)
-        cls = (valid(o) and alive(o)) and o or nil
+        cls = TRACE.inMemory(pkg, obj)
     else
         step("B: load " .. pkg)
         cls = loadObj(pkg, obj)
@@ -4867,9 +4930,12 @@ end
 -- and types only), the build test, and what each character's skin component says it wears.
 B.prepare = function()
     if B.prepared then return end
-    local function sig(full)
-        local okf, f = pcall(StaticFindObject, full)
-        if not (okf and valid(f)) then live("B: function %s not found", full) return end
+    local function sig(full, f)             -- f: a Blueprint's function, read from its class (false: none)
+        if f == nil then
+            local okf, o = pcall(StaticFindObject, full)
+            f = okf and valid(o) and o
+        end
+        if not f then live("B: function %s not found", full) return end
         local params = {}
         pcall(function()
             f:ForEachProperty(function(pr)
@@ -4889,13 +4955,15 @@ B.prepare = function()
     end)
     if not (okp and cpath) then return end
     B.prepared = true
+    local cpkg, cobj = cpath:match("^([^%.]+)%.(.+)$")
+    if cpkg then TRACE.checkLookup(cpkg, cobj) end
     for _, fn in ipairs({ "Conv_ClassToSoftClassReference", "Conv_SoftClassReferenceToString",
                           "Conv_SoftClassReferenceToClass" }) do
         sig("/Script/Engine.KismetSystemLibrary:" .. fn)
     end
     for _, fn in ipairs({ "OverrideCharacterSkin", "SetCharacterCustomization", "ApplyCurrentCharacterSkin",
                           "ApplyCurrentCustomization" }) do
-        sig(cpath .. ":" .. fn)
+        sig(cpath .. ":" .. fn, TRACE.findFunction(first, fn) or false)
     end
     -- only with the test on: it loads Blueprints on the game thread (a hitch for nothing otherwise)
     if not B.softOk() or B.mode() == "off" then return end
@@ -5046,6 +5114,7 @@ local function registerHooks()
         TRACE.tmpl = {}
         TRACE.used = {}
         SPAWN.hookComponent()
+        if not SPAWN.compHooked then later(3000, function() SPAWN.hookComponent() end) end
         if Fix.forget then Fix.forget() end
         B.built, B.pending, B.expect = {}, {}, {}
         if not B.prepared then later(8000, function() pcall(B.prepare) end) end

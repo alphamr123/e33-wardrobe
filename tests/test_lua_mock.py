@@ -101,13 +101,35 @@ end
 
 LOADABLE = {}   -- full object path -> factory()
 LOADCOUNT = 0
-function StaticFindObject(p) return CLASSES[p] or REG[p] or NULLOBJ() end
+-- UE4SS answers a name that isn't in memory by walking every object of the game: slow, and it
+-- crashed the game on an object being made or freed (PC 10 Nov and 24 Dec). Such calls are recorded.
+SCANS = {}
+function StaticFindObject(p)
+  local o = CLASSES[p] or REG[p]
+  if o == nil then SCANS[#SCANS + 1] = tostring(p) end
+  return o or NULLOBJ()
+end
+function SCANREPORT()                          -- "/Script/" names are the game's own compiled classes and
+  local out = {}                               -- functions: always in memory there, not all in this mock.
+  for _, p in ipairs(SCANS) do                 -- The parts of a Blueprint class have no other lookup
+    if not p:find("^/Script/") and not p:find("_GEN_VARIABLE$") then out[#out + 1] = p end
+  end
+  return #out, table.concat(out, "; ", 1, math.min(#out, 4))
+end
 function FindFirstOf(n) return NULLOBJ() end
 -- Like UE4SS: LoadAsset only finds assets listed in the game's AssetRegistry (not relocated "/ZW" ones)
 function LoadAsset(p) if REG[p] == nil and LOADABLE[p] and not p:find("/ZW") then REG[p] = LOADABLE[p](); LOADCOUNT = LOADCOUNT + 1 end end
 local function realLoad(p) if REG[p] == nil and LOADABLE[p] then REG[p] = LOADABLE[p]() end end
 CLASSES["/Script/AssetRegistry.Default__AssetRegistryHelpers"] = { IsValid = function() return true end,
-  GetAsset = function(self, ad) local full = ad.PackageName:ToString() .. "." .. ad.AssetName:ToString(); realLoad(full); return REG[full] end }
+  GetAsset = function(self, ad) local full = ad.PackageName:ToString() .. "." .. ad.AssetName:ToString(); realLoad(full); return REG[full] end,
+  -- read from the game's exe (24 Dec): the package, only if fully loaded, then the asset right under
+  -- it; never loads, and a part of an asset ("BP_X_C:Body_GEN_VARIABLE") is not found
+  IsAssetLoaded = function(self, ad)
+    local o = REG[ad.PackageName:ToString() .. "." .. ad.AssetName:ToString()]
+    if o == nil or ad.AssetName:ToString():find(":") then return false end
+    local ok, loading = pcall(function() return o:HasAnyInternalFlags(0x8000000) end)
+    return not (ok and loading == true)
+  end }
 function asset(kind, pkg, obj, props, fns)
   local full = pkg .. "." .. obj
   LOADABLE[full] = function() return new(kind, full, props, fns) end
@@ -240,6 +262,9 @@ def av_check(check, runtimes):
     sites = '; '.join(s for s in (L.eval('AVREPORT()') for L in runtimes) if s)
     check('no method call or property read on an invalid UE4SS object (an access violation in game)', n == 0,
           f'{n} at: {sites}')
+    scans = [L.eval('{ SCANREPORT() }') for L in runtimes if L.eval('SCANREPORT') is not None]
+    check('no UE4SS search for something that isn\'t in memory (it walks every object: the 10 Nov and 24 Dec crashes)',
+          sum(s[1] for s in scans) == 0, (sum(s[1] for s in scans), [s[2] for s in scans if s[1]][:3]))
 
 
 def boot(scripts, before=''):

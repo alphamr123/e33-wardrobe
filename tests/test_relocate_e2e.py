@@ -599,16 +599,16 @@ def main():
     check("  the shared pak's copy of the bundled file links to the mod's MI_blueCube, not to the placeholder",
           bool(imp7) and '/Game/Materials/MI_blueCube' in imp7 and '/Engine/UnknownPackage' not in imp7, imp7)
 
-    # ---- C11: a name the mod spells two ways. Option A ships MI_TwoCube and a mesh that imports it as
-    # MI_twoCube; option B ships the same path as MI_twoCube. Which spelling is right depends on which copy
+    # ---- C11: a name the mod spells two ways. Option A ships MI_TwinCube and a mesh that imports it as
+    # MI_twinCube; option B ships the same path as MI_twinCube. Which spelling is right depends on which copy
     # answers, so it is not repaired: A's mesh loses the link, and the run and A's notes say why.
     lib8 = os.path.join(tmp, 'Lib8')
     l8 = os.path.join(tmp, 'leg_c11')
     legacy_copy(l8, ['/Game/Materials/MI_BlueCube', '/Game/Environment/SM_BlueCube'])
-    L.relocate_tree(l8, l8 + '_up', {'/Game/Materials/MI_BlueCube': '/Game/Materials/MI_TwoCube'})
-    L.relocate_tree(l8, l8 + '_low', {'/Game/Materials/MI_BlueCube': '/Game/Materials/MI_twoCube'})
-    for opt, parts in (('A_P', (('_up', '/Game/Materials/MI_TwoCube'), ('_low', '/Game/Environment/SM_BlueCube'))),
-                       ('B_P', (('_low', '/Game/Materials/MI_twoCube'),))):
+    L.relocate_tree(l8, l8 + '_up', {'/Game/Materials/MI_BlueCube': '/Game/Materials/MI_TwinCube'})
+    L.relocate_tree(l8, l8 + '_low', {'/Game/Materials/MI_BlueCube': '/Game/Materials/MI_twinCube'})
+    for opt, parts in (('A_P', (('_up', '/Game/Materials/MI_TwinCube'), ('_low', '/Game/Environment/SM_BlueCube'))),
+                       ('B_P', (('_low', '/Game/Materials/MI_twinCube'),))):
         src8 = l8 + '_' + opt
         for tree, pkg in parts:
             f = L.package_to_rel(pkg)
@@ -620,7 +620,7 @@ def main():
     rc, log19 = run(reloc3 + ['--mod', os.path.join(lib8, 'TwoWay')])
     r8 = json.load(open(os.path.join(out3, 'relocate_report.json'))).get('TwoWay/Row/A_P', {})
     check('C11: a name spelled two ways is reported, in the console and in the notes of the option that lost the link',
-          rc == 0 and 'spelled two ways' in log19 and '/Game/Materials/MI_TwoCube' in log19
+          rc == 0 and 'spelled two ways' in log19 and '/Game/Materials/MI_TwinCube' in log19
           and 'fixed the letter case' not in log19
           and r8.get('unresolved') and any('spells two ways' in n for n in r8.get('notes', [])),
           (r8.get('unresolved'), r8.get('notes'), log19[-600:]))

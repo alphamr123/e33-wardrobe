@@ -114,7 +114,9 @@ companion pawns), one pass:
    of the variants active for that character.
 2. Loads the relocated copy (through `AssetRegistryHelpers.GetAsset`, the way UE4SS's own
    BPModLoaderMod loads mod assets, since relocated assets aren't in the game's asset
-   registry) and sets it on the component.
+   registry) and sets it on the component. A game asset is first looked for in memory with the
+   same library's `IsAssetLoaded`. UE4SS's `StaticFindObject` is not used for assets: for one that
+   isn't in memory it walks every object, which crashed the game at battle starts.
    - Texture swaps use a dynamic material instance.
    - When it replaces one of the game's dynamic instances, it copies the game's scalar and
      vector values (wetness, opacity) and updates the game's own list of instances, so those

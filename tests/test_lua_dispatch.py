@@ -538,7 +538,9 @@ def main():
     lv = open(os.path.join(tmp, 'E33Wardrobe', 'live_log.txt'), encoding='utf-8').read()
     sp = [x for x in lv.splitlines() if 'speed test:' in x]
     check('in a test session (b_swap = param) the speed test runs 9 s after a map that isn\'t the title screen',
-          len(sp) >= 1 and 'StaticFindObject, not found:' in sp[0] and 'GetAsset of an asset in memory:' in sp[0], sp)
+          len(sp) >= 1 and 'StaticFindObject, found:' in sp[0] and 'GetAsset of an asset in memory:' in sp[0], sp)
+    check('  and no longer measures a search that finds nothing (five walks over every object)',
+          not [x for x in L.eval('SCANS').values() if 'SpeedTest' in x], list(L.eval('SCANS').values())[:5])
     check('  only once per session', len(sp) == 1, len(sp))
     # PC 17 Oct crash: world map, then camp 11 s later; the map-load pass ran 3 s after the camp and
     # crashed inside UE4SS reading a camp actor's property. A map soon after another waits 6 s.
@@ -721,7 +723,10 @@ def main():
       local baseRH = RegisterHook
       COMP_LOADED = false
       function RegisterHook(name, pre, post)
-        if name == "%s" and not COMP_LOADED then error("no UFunction with the specified name was found") end
+        if name == "%s" and not COMP_LOADED then
+          HOOKTRIES = (HOOKTRIES or 0) + 1               -- UE4SS searches all objects for the function
+          error("no UFunction with the specified name was found")
+        end
         return baseRH(name, pre, post)
       end''' % comp_fn)
     G = L.globals()
@@ -731,13 +736,29 @@ def main():
     lv = open(lvf, encoding='utf-8').read()
     check('component hook probe: not registered while its class is not loaded, and says so once',
           lv.count('component hook: not yet') == 1 and G.PREHOOKS[comp_fn] is None, lv.count('component hook: not yet'))
+    check('  UE4SS isn\'t asked for its function either (it would search every object, in the middle of a map load)',
+          G.HOOKTRIES is None, G.HOOKTRIES)
     G.COMP_LOADED = True
+    L.execute('local p = "%s"; REGSET(p, new("BlueprintGeneratedClass", p))' % comp_fn.split(':')[0])
     G.LOADMAP_POST(None, L.eval('{ get = function() return { IsValid = function() return true end, '
                                 'GetFName = function() return FName("Level_WorldMap_Main_V2") end } end }'))
     G.tickGT(2)
     lv = open(lvf, encoding='utf-8').read()
     check('  registered after the next map load (the class is loaded then)',
           'component hook: ready (OnSkinAssignCompleted)' in lv and G.PREHOOKS[comp_fn] is not None)
+    # the class still loading at the moment the map is up: asked again 3 s later, not a map later
+    tmp2, L2, _body2 = load()
+    G2 = L2.globals()
+    G2.tickGT(80)
+    G2.LOADMAP_POST(None, L2.eval('{ get = function() return { IsValid = function() return true end, '
+                                  'GetFName = function() return FName("Level_WorldMap_Main_V2") end } end }'))
+    G2.tickGT(2)
+    before = G2.PREHOOKS[comp_fn]
+    L2.execute('local p = "%s"; REGSET(p, new("BlueprintGeneratedClass", p))' % comp_fn.split(':')[0])
+    G2.tickGT(80)
+    check('  a class that finishes loading just after the map: registered 3 s later',
+          before is None and G2.PREHOOKS[comp_fn] is not None, (before, G2.PREHOOKS[comp_fn]))
+    shutil.rmtree(tmp2, ignore_errors=True)
     G.tickGT(200)
     L.execute('''
       PAWN = new("BP_jRPG_Character_World_C", "/Game/Map.PersistentLevel.BP_jRPG_Character_World_C_7")

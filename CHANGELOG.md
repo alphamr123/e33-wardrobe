@@ -100,6 +100,19 @@ App:
   mod work before them, right after mod work, or made by the mod's own work.
 
 In-game menu:
+- Fixed a crash at the start of a battle (10 Nov on an October build, 24 Dec on this one; both
+  dumps show the same call). To fill an empty skin slot of a worn mod outfit, the menu asked UE4SS for
+  the game's own version of that mesh. When it wasn't in memory, UE4SS walked every object of the
+  game to look for it, while the battle was creating and freeing some. Game assets, the skin
+  component's class, its hook and its functions are now looked up through the game's own
+  IsAssetLoaded and GetAsset, which don't do that. Still searched for the old way: a part an outfit's
+  Blueprint doesn't have, once per map (nothing safer finds those). Tested in the mock only.
+- A game asset that is still loading when the menu needs it is now finished on the spot instead of
+  being left for the next look; the live log's "slow GetAsset" line shows it when that takes 50 ms or
+  more.
+- live_log.txt says once per session whether the game's lookup can be trusted ("lookup check: ok", or
+  "FAILED" and the old lookup is used). The "speed test" line no longer times a search that finds
+  nothing.
 - main.lua: the propOf comment no longer gives "class still loading" as the cause of the 17 Oct
   camp crash; it says the cause is a guess, that no archived log shows its check firing (16
   sessions ran with it), and that class keys don't show a read. Comment only.
@@ -137,6 +150,10 @@ In-game menu:
   was asked to re-dress so many characters.
 
 For developers:
+- Tests: every Lua suite now fails if main.lua or menu.lua makes UE4SS search for a game asset that
+  isn't in memory.
+- tests/test_relocate_e2e.py: the "spelled two ways" check renamed a material to a shorter name,
+  which the in-place rename refuses, so the suite stopped there; it uses a name of the same length.
 - Running app/e33wardrobe.spec outside PyInstaller (without a workpath) no longer leaves an
   e33stamp_* folder in the temporary folder.
 - docs/glossary.md: the dump marks (SPINNING, HELD, BUSY, `SPINNING?`), the busy window (about

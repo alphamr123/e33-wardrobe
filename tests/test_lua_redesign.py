@@ -269,7 +269,11 @@ def main():
                                                GetFName = function() return FName(name) end } end
       REGSET("/Script/Engine.KismetSystemLibrary:Conv_ClassToSoftClassReference", { IsValid = function() return true end,
         ForEachProperty = function(self, cb) cb(prop("ClassProperty", "Class")); cb(prop("SoftClassProperty", "ReturnValue")) end })
-      local ccls = new("BlueprintGeneratedClass", "/Game/Gameplay/BP_CharacterSkinComponent.BP_CharacterSkinComponent_C")
+      local over = { GetFName = function() return FName("OverrideCharacterSkin") end,
+        ForEachProperty = function(self, cb) cb(prop("ClassProperty", "Character Skin")) end }
+      local ccls = new("BlueprintGeneratedClass", "/Game/Gameplay/BP_CharacterSkinComponent.BP_CharacterSkinComponent_C", {},
+        { ForEachFunction = function(self, cb) cb(over) end })
+      REGSET(ccls._path, ccls)
       local comp = new("BP_CharacterSkinComponent_C", "/Game/Map.PersistentLevel.Lune_1.BP_CharacterSkinComponent",
         { CurrentCharacterCustomization = { CharacterSkinBase = softRef("/Game/Characters/Lune/BP_Lune_Skin_Chic.BP_Lune_Skin_Chic_C") } },
         { GetOwner = function() return OWNER end })
@@ -312,8 +316,12 @@ def main():
               'ReturnValue)' in lv and 'B: function /Script/Engine.KismetSystemLibrary:Conv_SoftClassReferenceToString '
               'not found' in lv, blines(lv))
         check(f'{sha}:   and the skin component\'s functions',
-              'B: function /Game/Gameplay/BP_CharacterSkinComponent.BP_CharacterSkinComponent_C:OverrideCharacterSkin '
+              'B: function BP_CharacterSkinComponent_C:OverrideCharacterSkin(ClassProperty Character Skin)' in lv
+              and 'B: function /Game/Gameplay/BP_CharacterSkinComponent.BP_CharacterSkinComponent_C:SetCharacterCustomization '
               'not found' in lv, blines(lv))
+        check(f'{sha}:   and the lookup check in the real game says ok, once',
+              lv.count('lookup check: ok (IsAssetLoaded finds BP_CharacterSkinComponent_C,') == 1
+              and 'StaticFindObject from now on' not in lv, [x for x in lv.splitlines() if 'lookup' in x])
         if sha == SHA_1176:
             check('1176: the build test: a soft reference to the picked variant\'s class reads back the same',
                   f'B: built a soft reference to {RELOC}: reads back the same' in lv, blines(lv))
@@ -326,6 +334,22 @@ def main():
         G.LOADMAP_POST(None, None)
         G.tickGT(250)
         check(f'{sha}: only once per session', live().count('Conv_ClassToSoftClassReference(') == 1, blines(live()))
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # the game's IsAssetLoaded wrong about a class that is loaded, or about a name that doesn't exist:
+    # the lookups go back to StaticFindObject, and the live log says so
+    for answer, said in (('false', 'not found, a missing name not found'), ('true', 'found, a missing name found')):
+        tmp, L, G, live = load()
+        L.execute(prep)
+        L.execute('StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers").IsAssetLoaded = '
+                  'function() return %s end' % answer)
+        G.LOADMAP_POST(None, None)
+        G.tickGT(250)
+        lk = [x for x in live().splitlines() if 'lookup' in x]
+        check(f'IsAssetLoaded always {answer}: "lookup check: FAILED" once, and the old lookup from then on',
+              len(lk) == 1 and 'lookup check: FAILED (BP_CharacterSkinComponent_C ' + said in lk[0]
+              and 'StaticFindObject from now on' in lk[0], lk)
+        L.execute('SCANS = {}')                 # the old lookup's own searches: expected here
         shutil.rmtree(tmp, ignore_errors=True)
 
     # ------------------------------------------------------------------ review findings

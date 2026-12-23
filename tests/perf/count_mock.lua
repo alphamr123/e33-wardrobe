@@ -142,6 +142,10 @@ for _, n in ipairs({ "MeshComponent", "SkeletalMeshComponent", "StaticMeshCompon
   CLASSES["/Script/Engine." .. n] = c
 end
 REG, LOADABLE = {}, {}
+do      -- loaded with the characters: main.lua hooks its function only then
+  local p = "/Game/Gameplay/CharacterCustomization/Blueprints/BP_CharacterSkinComponent.BP_CharacterSkinComponent_C"
+  REG[p] = new("BlueprintGeneratedClass", "Class", p)
+end
 local INVALID = setmetatable({ _path = "INVALID" }, { __index = function(_, k) rec("call", "invalid:" .. k) if k == "IsValid" then return function() return false end end end })
 function StaticFindObject(p) rec("StaticFindObject", p) return CLASSES[p] or REG[p] or INVALID end
 function realLoad(p) if REG[p] == nil and LOADABLE[p] then REG[p] = LOADABLE[p]() end end
@@ -149,7 +153,8 @@ local ARHobj = new("AssetRegistryHelpers", "Class", "/Script/AssetRegistry.Defau
   GetAsset = function(self, ad)
     local full = ad.PackageName._s .. "." .. ad.AssetName._s
     if TRACING then TRACE[#TRACE + 1] = "SYNCLOAD " .. full end
-    realLoad(full); return REG[full] end })
+    realLoad(full); return REG[full] end,
+  IsAssetLoaded = function(self, ad) return REG[ad.PackageName._s .. "." .. ad.AssetName._s] ~= nil end })
 CLASSES["/Script/AssetRegistry.Default__AssetRegistryHelpers"] = ARHobj
 function LoadAsset(p) rec("LoadAsset", p) end
 function asset(kind, full, props, fns) LOADABLE[full] = function() return new(kind, kind, full, props, fns) end end
