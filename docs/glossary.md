@@ -88,7 +88,8 @@ candidates for an empty material slot (book ch 18).
 the outfit on `CharacterMesh0`. Re-created after battles; found by the 2 s watch.
 
 **Pass**: one run over every skin actor and every actor showing a replaced mesh (`runApply`), after
-a pick, a map load or Fix look. **Re-check**: a look at newly spawned actors, or skin actors the
+a pick, a map load or Fix look. While something is worn, also every party character's body, whatever
+mesh it shows (`TRACE.partyActor`). **Re-check**: a look at newly spawned actors, or skin actors the
 game shows again (pooled; `SPAWN.linked`), about 1 s and 3 s later (`recheckPending`).
 
 **Shown again**: a known skin actor (`KNOWN_SKINS`) the game shows again as the same object; it gets

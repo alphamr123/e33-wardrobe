@@ -2748,6 +2748,20 @@ local function wearActive()
     return false
 end
 
+-- A party character's actor, whatever mesh it shows: its Blueprint is under /Characters/Heros/ (camp,
+-- menu and cutscene copies), or its class is known (battle characters, companions).
+TRACE.heroCls = {}
+TRACE.partyActor = function(a)
+    local key, c = TRACE.classKey(a)
+    if not key then return false end
+    local r = TRACE.heroCls[key]
+    if r == nil then
+        r = (fullPath(c) or ""):lower():find("/characters/heros/", 1, true) ~= nil
+        TRACE.heroCls[key] = r
+    end
+    return r or isWardrobeActor(a)
+end
+
 local function forEachMappedMeshOwner(fn)
     local heroes = wearActive()                -- "wear" can put a mesh on any outfit a hero wears
     if next(MAPPED_MESH) == nil and not heroes then return end
@@ -2758,9 +2772,16 @@ local function forEachMappedMeshOwner(fn)
         if valid(c) then
             local m = getMesh(c, true)                 -- FindAllOf gave skeletal mesh components
             local p = m and pkgPath(m, true)
-            if p and (MAPPED_MESH[p:lower()] or (heroes and p:lower():find("/characters/heros/", 1, true))) then
+            local lp = p and p:lower()
+            local take = lp and (MAPPED_MESH[lp] ~= nil or (heroes and lp:find("/characters/heros/", 1, true) ~= nil))
+            -- an outfit's mesh can be kept elsewhere (PC 24 Dec: Maelle's Alicia outfit is an enemy's,
+            -- /Characters/Enemies/HumanEnnemies/Alicia/; her camp copies were never dressed, and Fix
+            -- look changed nothing): then a body is taken by whose it is. An enemy's own body is not.
+            local other = lp and not take and heroes and lp:find("/characters/", 1, true) ~= nil
+                and WEAR_COMPS[leafName(c, true) or ""]
+            if take or other then
                 local oko, owner = pcall(function() return c:GetOwner() end)
-                if oko and valid(owner) and not seen[owner:GetAddress()] then
+                if oko and valid(owner) and not seen[owner:GetAddress()] and (take or TRACE.partyActor(owner)) then
                     seen[owner:GetAddress()] = true
                     fn(owner)
                 end

@@ -110,6 +110,9 @@ In-game menu:
 - A game asset that is still loading when the menu needs it is now finished on the spot instead of
   being left for the next look; the live log's "slow GetAsset" line shows it when that takes 50 ms or
   more.
+- A worn outfit is now also put on a party character whose game outfit keeps its mesh outside the
+  heroes' folder. Maelle's Alicia outfit uses an enemy's mesh, so after a map load her camp copies
+  kept it, and Fix look changed nothing (24 Dec). Tested in the mock only.
 - live_log.txt says once per session whether the game's lookup can be trusted ("lookup check: ok", or
   "FAILED" and the old lookup is used). The "speed test" line no longer times a search that finds
   nothing.

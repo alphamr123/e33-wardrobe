@@ -328,6 +328,57 @@ def main():
           mesh(G.SKINBODY).startswith('/Game/ZWOUTA0001/'), mesh(G.SKINBODY))
     check('  and the game\'s own material setup comes back (the hidden slot)',
           L.eval('function(b, h) return b:GetMaterial(0) == h end')(G.SKINBODY, hide), slot0(G.SKINBODY))
+
+    # PC 24 Dec, camp: Maelle in the game's Alicia outfit, whose mesh is an enemy's
+    # (/Characters/Enemies/HumanEnnemies/Alicia/). The pass took only bodies whose mesh is under
+    # /Characters/Heros/, so none of her nine camp copies was dressed, and Fix look changed nothing.
+    ALICIA = '/Game/Characters/Enemies/HumanEnnemies/Alicia/SK_Alicia_Placeholder.SK_Alicia_Placeholder'
+    L.execute('''
+      asset("SkeletalMesh", "/Game/Characters/Enemies/HumanEnnemies/Alicia/SK_Alicia_Placeholder", "SK_Alicia_Placeholder",
+        { Materials = TArray({ { MaterialInterface = get("/Game/Characters/Heros/Lune/MI_Body.MI_Body") } }) })
+      asset("SkeletalMesh", "/Game/ZWMAEL0001/Heros/Maelle/SK_Maelle_Placeholder", "SK_Maelle_Placeholder",
+        { Materials = TArray({ { MaterialInterface = get("/Game/Characters/Heros/Lune/MI_Body.MI_Body") } }) })
+      function aliciaActor(classPath, comp)
+        local leaf = classPath:match("([^/]+)$")
+        local cls = new("BlueprintGeneratedClass", classPath .. "." .. leaf .. "_C")
+        cls._super = { GetFName = function() return { ToString = function() return "Character" end } end,
+                       IsValid = function() return true end, GetSuperStruct = function() return nil end }
+        local body = meshComp(comp, get("%s"))
+        body._path = "/Game/Map.PersistentLevel." .. leaf .. "_C_1." .. comp
+        local a = new(leaf .. "_C", "/Game/Map.PersistentLevel." .. leaf .. "_C_1", {},
+                      { K2_GetComponentsByClass = function() return TArray({ body }) end })
+        a._class = cls
+        body._f.GetOwner = function() return a end
+        table.insert(COMPS, body)
+        return body
+      end''' % ALICIA)
+    act = L.eval('aliciaActor')
+    camp = act('/Game/Characters/Heros/Camps/BP_Character_Camp_Maelle', 'CharacterMesh0')
+    rel = act('/Game/Characters/Heros/Camps/RelationshipVariations/BP_Character_Camp_Maelle_Relationship_Lvl2', 'CharacterMesh0')
+    comp = act('/Game/Gameplay/AI/Companions/Maelle/BP_Pawn_AICompanion_Maelle', 'CharacterMesh0')
+    enemy = act('/Game/Characters/Enemies/HumanEnnemies/Alicia/Maelle/BP_Enemy_Alicia', 'CharacterMesh0')
+    prop = act('/Game/Characters/Heros/Camps/BP_Camp_Portrait_Maelle', 'Statue')
+    npc = act('/Game/Characters/Heros/Cinematics/BP_Cine_Maelle_Mother', 'Body')
+    cmd(None, t([str(idx['M/Main']), '1']))
+    G.settle()
+    check('Wear off: camp Maelle in the Alicia outfit keeps it', mesh(camp) == ALICIA, mesh(camp))
+    W.setWear('M/Main', True)
+    G.settle()
+    check('24 Dec camp: Maelle in the Alicia outfit (an enemy\'s mesh) wears the mod outfit',
+          mesh(camp).startswith('/Game/ZWMAEL0001/') and mesh(rel).startswith('/Game/ZWMAEL0001/'), (mesh(camp), mesh(rel)))
+    check('  and so does the companion walking behind the leader', mesh(comp).startswith('/Game/ZWMAEL0001/'), mesh(comp))
+    check('  an enemy showing the same mesh is left alone', mesh(enemy) == ALICIA, mesh(enemy))
+    check('  and so is a part that isn\'t a body', mesh(prop) == ALICIA, mesh(prop))
+    check('  and so is an NPC whose Blueprint is kept with the party\'s', mesh(npc) == ALICIA, mesh(npc))
+    L.eval('function(b) b._mesh = get("%s") end' % ALICIA)(camp)
+    W.fixLook()
+    G.settle(); G.tickGT(40)
+    check('  Fix look dresses her again when the game put its own mesh back', mesh(camp).startswith('/Game/ZWMAEL0001/'), mesh(camp))
+    W.setWear('M/Main', False)
+    G.settle()
+    check('  Wear off: the Alicia outfit again', mesh(camp) == ALICIA and mesh(rel) == ALICIA and mesh(comp) == ALICIA,
+          (mesh(camp), mesh(rel), mesh(comp)))
+    L.execute('for _ = 1, 6 do table.remove(COMPS) end; REDRESSED = 0')
     cmd(None, t([str(idx['I/Main']), 'off']))
     # the menu calls setVariant from its game-thread tick (ExecuteInGameThread + W.gt)
     G.ExecuteInGameThread(lambda: W.gt(lambda: W.setVariant(idx['G/outfit'], 1)))
