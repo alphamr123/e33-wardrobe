@@ -336,10 +336,10 @@
 
   // ---------------------------------------------------------------- state
   const okState = () => ({
-    version: '1.2.0', first_run: false,
+    version: '1.2.0', build: '3a692840e3ee', first_run: false,
     game: { found: true, root: ROOT, paks: ROOT + '\\Sandfall\\Content\\Paks', store: 'Steam', source: 'detected' },
     ue4ss: { installed: true, version: '3.0.1-1125-g527a483b', ok: true, problem: null },
-    menu: { installed: true, version: '1.2.0', bundled: '1.2.0', update: false },
+    menu: { installed: true, version: '1.2.0', build: '0d1dfcd5a7c7', bundled: '1.2.0', bundled_build: '0d1dfcd5a7c7', update: false },
     library: LIB, game_running: false, tools: { retoc: true, formats: ['zip', '7z', 'rar'] },
   });
 
@@ -738,7 +738,7 @@
         first_run: true,
         game: { found: false, root: null, paks: null, store: null, source: null },
         ue4ss: { installed: false, version: null, ok: false, problem: null },
-        menu: { installed: false, version: null, bundled: '1.2.0', update: false },
+        menu: { installed: false, version: null, build: null, bundled: '1.2.0', bundled_build: '0d1dfcd5a7c7', update: false },
         library: null,
       });
       M.mods = [];
@@ -748,7 +748,7 @@
     setup_ue4ss_old: () => {
       M.state.ue4ss = { installed: true, version: '3.0.1-394-g437a8ff', ok: false,
         problem: "UE4SS is too old for the in-game menu. Get 'UE4SS - Experimental (Newer)'." };
-      M.state.menu = { installed: true, version: '1.1.0', bundled: '1.2.0', update: true };
+      M.state.menu = { installed: true, version: '1.1.0', build: '5b1e0c9a7d42', bundled: '1.2.0', bundled_build: '0d1dfcd5a7c7', update: true };
       return ui => ui.selectTab('setup');
     },
     mods_list: () => ui => ui.selectTab('mods'),

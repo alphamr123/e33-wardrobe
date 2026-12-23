@@ -34,6 +34,7 @@ itself is in [HOW_IT_WORKS.md](HOW_IT_WORKS.md); the research behind it in
 | `app/backend/` | The app's backend: `api.py` (every method the page calls), `paths.py` (game, UE4SS, bundled files), `archives.py` (unpacking, Nexus file names), `library.py` (sorting by outfit, mod details), `jobs.py` (the task queue; runs the relocator in-process), `monitor.py` (the Game log tab) |
 | `app/API.md` | The contract between the page and the backend |
 | `app/e33wardrobe.spec`, `.github/workflows/build-app.yml` | The Windows build (PyInstaller, on GitHub Actions) |
+| `requirements-build.txt` | The exact package versions the Windows build installs (the tested ones for what the app and tests run on) |
 | `scripts/render_app.py` | Screenshots of the app's screens from `mock.js` |
 | `tools/e33fixes.py`; `app/backend/fixes.py`, `culprit.py`, `repair.py` | The fix tools: `fixes.json` (row edits, hidden options, disabled mods, rules, bundles), Find the problem mod, Check & repair |
 | `scripts/collect_crash.py`, `analyze_dump.py`, `dump_threads.py` | Crash and freeze dumps: collect one with the logs, read the exception and stacks, list every thread |
@@ -53,9 +54,11 @@ uses, so the real page and backend can run in any browser or Playwright (`tests/
 File dialogs aren't available there; drops go through `window.e33.devDrop([paths])`.
 `python scripts/render_app.py out/` renders the screens from `mock.js` without a backend.
 
-The Windows build runs on GitHub Actions (`build-app.yml`, on a `v*` tag or by hand). It downloads
-retoc 0.1.5 (checksum pinned), copies 7-Zip from the runner, runs the tests, builds with
-PyInstaller and attaches `E33Wardrobe-App-<version>.zip` plus the Lua and Tools zips to the release.
+The Windows build runs on GitHub Actions (`build-app.yml`, on a `v*` tag or by hand). It installs
+the exact packages in `requirements-build.txt`, downloads retoc 0.1.5 (checksum pinned), copies
+7-Zip from the runner, runs the tests twice (in UTF-8 mode, then outside it with cp1252 output, as
+in a player's piped run), builds with PyInstaller and attaches `E33Wardrobe-App-<version>.zip` plus
+the Lua and Tools zips to the release.
 To build locally on Windows: put `retoc.exe`, `7z.exe` and `7z.dll` into `bin\`, then
 `pyinstaller --noconfirm app/e33wardrobe.spec`.
 
@@ -180,9 +183,14 @@ sides and the tests in the same commit.
 1. Set the version in `tools/e33common.py` (`VERSION`) and `main.lua` (`local VERSION`); they must
    match. Between releases VERSION stays as it is; a fix build is identified by its code fingerprint
    (`python tools/e33_relocate.py --version`, also in each `relocate_console.txt` header).
+   The in-game menu and the app have build ids of their own: `python scripts/build_id.py` prints all
+   three for the working tree, a folder, a zip or `--git <commit>` (glossary: **Build id**).
 2. In `CHANGELOG.md`, rename `## Unreleased` to `## <version>` and start a new, empty `## Unreleased`.
 3. `python tests/run_suites.py` (with the fixtures if you have them).
 4. `python scripts/build_release.py` writes `dist/E33Wardrobe-Lua-<version>.zip` (the UE4SS mod,
    root `E33Wardrobe/`, without `variants.lua`) and `dist/E33Wardrobe-Tools-<version>.zip`.
    `--with-rules` adds `tools/rules/`.
 5. Push a tag `v<version>`: GitHub Actions builds the app and attaches all zips to the release.
+   The workflow sets neither the release's name nor its text. If the release doesn't exist yet,
+   it is created with the tag as its name and no text, so write both on GitHub (the text from
+   CHANGELOG.md), before or after pushing the tag.

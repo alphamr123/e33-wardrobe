@@ -137,6 +137,8 @@ def main():
         with zipfile.ZipFile(p) as z:
             names = z.namelist()
         print(f'{p}: {len(names)} files, {os.path.getsize(p) // 1024} KB')
+    print(f'in-game menu in both: build {e33common.lua_build_id(os.path.join(LUA_SRC, "Scripts"))} (its ready line, '
+          'report.txt and dump.txt say so; python scripts/build_id.py <zip> checks a zip)')
     if not a.with_rules:
         print('tools/rules not included (use --with-rules once the mod authors agree)')
     return 0

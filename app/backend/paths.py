@@ -311,13 +311,15 @@ def version_tuple(v):
 
 
 def menu_info(lua_dir):
-    """dict(installed, version, bundled, update) for the in-game menu (the UE4SS Lua mod)."""
+    """dict(installed, version, build, bundled, bundled_build, update) for the in-game menu (the UE4SS
+    Lua mod); build: the id its ready line and report.txt show (lua_build), installed and in this app."""
     main = os.path.join(lua_dir, 'Scripts', 'main.lua') if lua_dir else ''
     installed = bool(main) and os.path.isfile(main)
     version = lua_version(main) if installed else None
     bundled = lua_version(os.path.join(lua_template(), 'Scripts', 'main.lua'))
     update = bool(installed and bundled and (version is None or version_tuple(bundled) > version_tuple(version)))
-    return {'installed': installed, 'version': version, 'bundled': bundled, 'update': update}
+    return {'installed': installed, 'version': version, 'build': lua_build(os.path.dirname(main)) if installed else None,
+            'bundled': bundled, 'bundled_build': lua_build(os.path.join(lua_template(), 'Scripts')), 'update': update}
 
 
 # ------------------------------------------------------------------------------ small helpers
@@ -355,3 +357,51 @@ def is_inside(path, parent):
         return a == b or a.startswith(b.rstrip('\\/') + os.sep)
     except (TypeError, ValueError):
         return False
+
+
+# ------------------------------------------------------------------------------ builds (D18)
+# VERSION is the same for every fix build between releases: these say which build it is.
+
+_BUILD, _LUA_BUILDS = {}, {}
+
+
+def app_build():
+    """The app's build id (e33common.app_fingerprint, 12 hex digits): stamped in by
+    app/e33wardrobe.spec when frozen (app_fingerprint.txt), else worked out from the sources once per
+    run. None when unknown."""
+    if 'id' not in _BUILD:
+        fp = None
+        try:
+            if FROZEN:
+                with open(os.path.join(resource_dir(), 'app_fingerprint.txt'), encoding='utf-8') as f:
+                    fp = f.read().strip()
+            else:
+                fp = tools()['common'].app_fingerprint(resource_dir())
+        except Exception:
+            fp = None
+        _BUILD['id'] = fp if isinstance(fp, str) and re.fullmatch(r'[0-9a-f]{12}', fp) else None
+    return _BUILD['id']
+
+
+def app_label():
+    """'<VERSION> (build <id>)', '(build unknown)' without one: the window title and backend.log."""
+    try:
+        v = app_version()
+    except Exception:
+        v = '?'
+    return f'{v} (build {app_build() or "unknown"})'
+
+
+def lua_build(scripts):
+    """The build id the in-game menu prints for the Lua files in scripts (e33common.lua_build_id), or
+    None; kept while main.lua and menu.lua keep their size and time."""
+    try:
+        sig = tuple((st.st_size, st.st_mtime_ns) if st else None for st in
+                    (os.stat(os.path.join(scripts, n)) if os.path.isfile(os.path.join(scripts, n)) else None
+                     for n in ('main.lua', 'menu.lua')))
+        key = os.path.normcase(os.path.abspath(scripts))
+        if _LUA_BUILDS.get(key, (None,))[0] != sig:
+            _LUA_BUILDS[key] = (sig, tools()['common'].lua_build_id(scripts))
+        return _LUA_BUILDS[key][1]
+    except Exception:
+        return None

@@ -92,8 +92,8 @@ def pak_priority(stem):
 
 
 def winner(entries):
-    """entries: [(label, path_from_Paks)] -> label that UE mounts last (wins). Higher pak priority
-    wins; on a tie the alphabetically smallest path wins (it is mounted last)."""
+    """entries: [(label, path_from_Paks)] -> the label expected to win. Higher pak priority wins; on a
+    tie this guesses the smallest path (not measured in game; retoc's rule differs: book Ch 5)."""
     def key(e):
         stem = os.path.splitext(os.path.basename(e[1]))[0]
         return (-pak_priority(stem), e[1].lower())
@@ -262,7 +262,7 @@ class Mixer:
 
     def _cross_checks(self, resolved):
         """Conflicts between enabled mods and hand-installed paks: same asset overridden twice
-        (and which one wins in game), duplicate file names, duplicate container IDs."""
+        (who wins, or on a tie the Mixer's guess), duplicate file names, duplicate container IDs."""
         paks_root = lp(self.paks_dir) if self.paks_dir else ''
         owners = {}                     # package ID (or name) -> [(label, path_from_Paks, mixer_mod or None)]
         utocs = []                      # (label, path, mixer_mod or None)
@@ -315,7 +315,7 @@ class Mixer:
                 if m:
                     resolved[m]['messages'].append({'level': 'warn', 'text':
                         f'{len(assets)} asset(s) are changed by several paks ({who}), e.g. {assets[0]}. '
-                        f'In game "{win}" wins; change a mod\'s priority to choose.'})
+                        + winner_note([(lbl, rel) for lbl, rel, _ in key], win)})
         for cid, o in ids.items():
             if len({rel for _, rel, _ in o}) > 1:
                 for lbl, rel, m in o:
@@ -894,6 +894,22 @@ def main(argv=None):
         else:
             mixer.preset_delete(a.name)
     return 0
+
+
+def winner_note(entries, win):
+    """How the overlap warning ends (D7). A higher pak priority decides, and Unreal's source and retoc
+    agree on that; at equal priority the game's rule isn't measured, so winner() is only a guess there."""
+    prio = [(pak_priority(os.path.splitext(os.path.basename(p))[0]), lbl) for lbl, p in entries]
+    top = max(pr for pr, _ in prio)
+    tied = [lbl for pr, lbl in prio if pr == top]          # win is one of them: winner() sorts by priority first
+    if len(tied) < 2:
+        return (f'In game "{win}" wins: its pak name gives it a higher priority, which the Mixer\'s priority '
+                'number doesn\'t change.')
+    if len(tied) == len(prio):
+        return ('Their paks have the same priority, so the game\'s rule for a tie decides, and it hasn\'t been '
+                f'measured. The Mixer\'s guess is "{win}"; check in game.')
+    return (' and '.join(f'"{t}"' for t in tied) + ' have the same, highest priority, so the game\'s rule for a tie '
+            f'decides between them, and it hasn\'t been measured. The Mixer\'s guess is "{win}"; check in game.')
 
 
 if __name__ == '__main__':

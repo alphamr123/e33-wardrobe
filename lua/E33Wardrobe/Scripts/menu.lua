@@ -1088,7 +1088,7 @@ local function fixBtn()
         W.fixLook()
         local r = W.lastFix and W.lastFix() or { n = 0 }
         if r.n > 0 then
-            say("the game re-dressed %d character(s); your picks are applied again", r.n)
+            say("asked the game to re-dress %d (it may do only the leader); your picks are applied again", r.n)
         else
             say("your picks are applied again (the game's own re-dress didn't respond)")
         end

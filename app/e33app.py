@@ -58,8 +58,8 @@ class Dialogs:
 def run_window(api, debug=False):
     import webview
     from webview.dom import DOMEventHandler
-    from app.backend.paths import app_version
-    window = webview.create_window(f'E33 Wardrobe {app_version()}', url=os.path.join(UI_DIR, 'index.html'),
+    from app.backend.paths import app_label
+    window = webview.create_window(f'E33 Wardrobe {app_label()}', url=os.path.join(UI_DIR, 'index.html'),
                                    js_api=js_api(api), width=1200, height=780, min_size=(980, 620),
                                    background_color='#2d2d30', text_select=True)
     api.dialogs = Dialogs(window)

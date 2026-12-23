@@ -865,6 +865,7 @@
     `<span class="k">${esc(k)}</span><span class="v${path ? ' path' : ''}" title="${esc(v)}">${esc(v) || '-'}</span>`).join('') + '</div>';
   const errorLine = text => `<div class="error-line"><span class="ico small error"></span><span>${esc(text)}</span></div>`;
   const SOURCE = { detected: 'Detected automatically', saved: 'Saved setting', picked: 'Picked by you' };
+  const withBuild = (v, b) => str(v) && str(b) ? `${str(v)} (build ${str(b)})` : str(v);   // D18
 
   function renderSetup() {
     const st = S.state;
@@ -918,12 +919,13 @@
     const busy = S.installing ? ' disabled' : '';
     if (!g.found) {
       h += statusLine('idle', 'Set the game folder first.');
-      h += kv([['In this app', str(mn.bundled) || '-']]);
+      h += kv([['In this app', withBuild(mn.bundled, mn.bundled_build) || '-']]);
     } else {
       if (!mn.installed) h += statusLine('warn', 'Not installed');
       else if (mn.update) h += statusLine('warn', 'Update available');
       else h += statusLine('ok', 'Installed, up to date');
-      h += kv([['Installed', mn.installed ? (str(mn.version) || 'Unknown version') : 'No'], ['In this app', str(mn.bundled) || '-']]);
+      h += kv([['Installed', mn.installed ? (withBuild(mn.version, mn.build) || 'Unknown version') : 'No'],
+        ['In this app', withBuild(mn.bundled, mn.bundled_build) || '-']]);
       if (!mn.installed) h += '<p class="para muted">In game, load a save and press Delete to open it.</p>';
       if (u.ok === false || !u.installed) h += '<p class="para muted">It starts once UE4SS works.</p>';
       const label = S.installing ? 'Installing...' : !mn.installed ? 'Install' : mn.update ? 'Update' : 'Reinstall';
@@ -954,7 +956,7 @@
 
     // App
     const watch = S.settings && typeof S.settings === 'object' ? S.settings.watch_game !== false : true;
-    h = kv([['Version', str(st.version) || '-']]);
+    h = kv([['Version', withBuild(st.version, st.build) || '-']]);
     h += `<label class="check"><input type="checkbox" id="opt-watch"${watch ? ' checked' : ''}> Follow the game's logs while it runs</label>`;
     h += '<div class="btnrow"><button class="btn" data-act="link" data-link="guide">User guide</button>'
       + '<button class="btn" data-act="link" data-link="nexus">Nexus page</button>'
@@ -1339,11 +1341,11 @@
   }
 
   function showHelp() {
-    const v = str(obj(S.state).version);
+    const v = str(obj(S.state).version), b = str(obj(S.state).build);
     dialog({
       title: 'About E33 Wardrobe',
       icon: 'info',
-      html: `<p><b>E33 Wardrobe${v ? ' ' + esc(v) : ''}</b></p>`
+      html: `<p><b>E33 Wardrobe${v ? ' ' + esc(v) : ''}</b>${b ? ` <span class="muted">(build ${esc(b)})</span>` : ''}</p>`
         + '<p>Add outfit mods here: drop archives on the window or use Add mods. Each mod gets rows in the in-game menu. In game, load a save and press Delete to open the menu.</p>'
         + '<p class="sub">Setup checks the game folder, UE4SS and the menu. Game log shows what the menu did while you play, and the last session after the game closed. '
         + 'Tick mods (or Ctrl+click, Shift+click) to reinstall or remove several. Right-click for Copy. Keys: F5 refreshes, Delete removes, Space ticks, Ctrl+C copies.</p>'

@@ -179,3 +179,60 @@ def detect_paks_dir():
         if os.path.isfile(os.path.join(c, 'global.utoc')):
             return c
     return None
+
+
+# ------------------------------------------------------------------------------ build ids (D18)
+# VERSION is the same for every fix build between releases. The in-game menu prints "build <id>" in
+# its ready line, report.txt and dump.txt (main.lua works it out from its own files at start); the
+# app shows "build <id>" in its window title and backend.log. scripts/build_id.py prints both, and
+# the relocator's "code <fingerprint>" above, for a folder, a zip or a git commit.
+LUA_BUILD_FILES = ('main.lua', 'menu.lua')     # the code that runs: never variants.lua or config.lua
+APP_SOURCES = ('app/e33app.py', 'app/backend', 'app/ui')
+
+
+def lua_build_id(scripts):
+    """The id main.lua prints as "build <id>" for the Lua files in the folder scripts (...\\Scripts).
+    FNV-1a 64 over each of LUA_BUILD_FILES in this order: its name, NUL, its length in decimal, NUL
+    and its bytes, with CRLF read as LF (a missing menu.lua: its name, NUL, "missing", NUL); then the
+    first 12 of the 16 hex digits. None when main.lua can't be read (the mod says "build unknown").
+    main.lua does the same in plain Lua; tests/test_lua_mock.py checks that the two agree."""
+    h = 0xcbf29ce484222325
+    for name in LUA_BUILD_FILES:
+        try:
+            with open(os.path.join(scripts, name), 'rb') as f:
+                data = f.read().replace(b'\r\n', b'\n')
+            part = name.encode() + b'\0' + str(len(data)).encode() + b'\0' + data
+        except OSError:
+            if name == LUA_BUILD_FILES[0]:
+                return None
+            part = name.encode() + b'\0missing\0'
+        for b in part:
+            h = ((h ^ b) * 0x100000001b3) & 0xffffffffffffffff
+    return f'{h:016x}'[:12]
+
+
+def app_fingerprint(root):
+    """The app's build id: the first 12 hex digits of SHA-256 over the tools' sources (tools/ and
+    FINGERPRINT_FILES, as code_fingerprint) and the app's own (APP_SOURCES: every file but
+    __pycache__), each as its path from root with "/", NUL, its length, NUL, its bytes (CRLF read as
+    LF), sorted by path. None without app/e33app.py. The built app has bytecode only, so
+    app/e33wardrobe.spec stamps this in as app_fingerprint.txt."""
+    if not os.path.isfile(os.path.join(root, 'app', 'e33app.py')):
+        return None
+    rels = [f'tools/{n}' for n in FINGERPRINT_FILES]
+    for src in APP_SOURCES:
+        full = os.path.join(root, *src.split('/'))
+        if os.path.isfile(full):
+            rels.append(src)
+        for dp, ds, fs in os.walk(full):
+            ds[:] = [d for d in ds if d != '__pycache__']
+            rels += [os.path.relpath(os.path.join(dp, f), root).replace(os.sep, '/') for f in fs]
+    h = hashlib.sha256()
+    for rel in sorted(set(rels)):
+        try:
+            with open(os.path.join(root, *rel.split('/')), 'rb') as f:
+                data = f.read().replace(b'\r\n', b'\n')
+            h.update(f'{rel}\0{len(data)}\0'.encode('utf-8') + data)
+        except OSError:
+            h.update(f'{rel}\0missing\0'.encode('utf-8'))
+    return h.hexdigest()[:12]

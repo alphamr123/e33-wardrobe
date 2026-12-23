@@ -57,8 +57,8 @@ returns bigger ones (up to 2048 px). Game paths of files are package paths (`/Ga
 | `repair_option(mod_id, variant_id)` | The Game log's Repair button: a `repair` job for one option. `{ok, jobs:[id]}` |
 | `compare_mods(a, b)` | For the "same new files in two mods" note (Compare...): `{ok, mods: [{id, files (the downloads), version, uploaded, added, options, rows, size, state}] (2), shared: [paths]}`. Downloads are recorded from 1.3.0 on. |
 | `culprit(action, value)` | Find the problem mod. `action`: `"status"`, `"start"`, `"answer"` (`value` true: it still happens), `"finish"` (`value` true: keep the found mod off), `"forget"` (turn back on what it can, then end it anyway). `Culprit`; finish / forget also give `{errors, dropped, left}`. While it runs, Remove, Disable and Enable are refused for the mods it manages. |
-| `monitor_file(which, known)` | The logs of a game that has ended, read once through the same rules: `"last"` (live_log.txt + UE4SS.log), `"previous"` (live_log_previous.txt), `"ue4ss"` (UE4SS.log alone). `Monitor` plus `{which, exists, version, files:[paths], lines, menu_version, ue4ss_version}`; `tail` holds up to 5000 lines (for `"ue4ss"`, UE4SS.log's). `known`: the `version` the page has; when the files haven't changed the answer is only `{ok, unchanged: true, version, which}`. |
-| `problems_text()` | Plain text of the current problems, for pasting in a bug report. |
+| `monitor_file(which, known)` | The logs of a game that has ended, read once through the same rules: `"last"` (live_log.txt + UE4SS.log), `"previous"` (live_log_previous.txt), `"ue4ss"` (UE4SS.log alone). A stall still open at the end of `"previous"`, or of `"last"` when the game isn't running (no line but the watchdog's own after it), is the stall the session ended in: a freeze, or, idle and under 30 s, perhaps a loading screen the player closed. `Monitor` plus `{which, exists, version, files:[paths], lines, menu_version, ue4ss_version}`; `tail` holds up to 5000 lines (for `"ue4ss"`, UE4SS.log's). `known`: the `version` the page has; when the files haven't changed the answer is only `{ok, unchanged: true, version, which}`. |
+| `problems_text()` | Plain text of the current problems, for pasting in a bug report. Its second and third lines name the app's version and build and the menu's: installed and in this app (State's `build`, `menu`); the running menu's build is in `in-game menu: started (<version>, build <id>)`. |
 | `get_settings()` / `save_settings(dict)` | `{library, watch_game: bool}` |
 | `pick_library_folder()` | Folder dialog, then `save_settings({library})`. `{ok, error?}` |
 
@@ -68,6 +68,7 @@ returns bigger ones (up to 2048 px). Game paths of files are package paths (`/Ga
 // State
 {
   "version": "1.2.0",                          // app version
+  "build": "3a692840e3ee" | null,              // its build id (window title, About, Setup > App)
   "first_run": true,                           // no settings file yet
   "game": {
     "found": true,
@@ -82,7 +83,8 @@ returns bigger ones (up to 2048 px). Game paths of files are package paths (`/Ga
     "ok": true,                                  // false: missing, or the log says it's too old
     "problem": null | "UE4SS is too old for the in-game menu. Get 'UE4SS - Experimental (Newer)'."
   },
-  "menu": { "installed": true, "version": "1.1.0" | null, "bundled": "1.2.0", "update": false },
+  "menu": { "installed": true, "version": "1.1.0" | null, "build": "0d1dfcd5a7c7" | null,   // the ready line's id
+            "bundled": "1.2.0", "bundled_build": "0d1dfcd5a7c7" | null, "update": false },
   "library": "C:\\...\\Sandfall\\Content\\Paks_ModLibrary",
   "game_running": false,
   "tools": { "retoc": true, "formats": ["zip", "7z", "rar"] }
@@ -213,8 +215,14 @@ returns bigger ones (up to 2048 px). Game paths of files are package paths (`/Ga
   "date": "2026-10-11" | null,                 // the date of that line
   "problems": [
     { "key": "watchdog-idle", "level": "error" | "warn" | "info", "title": "The game stopped responding for 9 s",
-      // keys include watchdog-idle / watchdog-work (a stall now) and watchdog-idle-went-on /
-      // watchdog-work-went-on (earlier stalls that ended by themselves)
+      // keys include watchdog-idle / watchdog-work (a stall now; once the log ended with it open, that is no
+      // line but the watchdog's own after it and the process check says the game is gone and live_log.txt
+      // has been quiet for 20 s, or monitor_file's finished logs: error "The game froze: N s or more without
+      // a response, then the session ended", or for an idle stall under 30 s warn "The game stopped
+      // responding for N s or more, then the session ended"),
+      // watchdog-idle-went-on / watchdog-work-went-on (earlier stalls that ended by themselves) and, info,
+      // hitch-game / hitch-mod / hitch-own (long frames: 0 ms of mod work in the tick before / some / the
+      // mod's own work; one item each, sorted after the other info items)
       "detail": "The menu was idle, so the pause came from the game itself.", "hint": "...",
       "first": "21:05:01", "last": "21:06:10", "count": 3,
       "lines": ["21:05:01 WATCHDOG: ...", "21:06:10 WATCHDOG: ..."],

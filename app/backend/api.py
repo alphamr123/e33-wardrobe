@@ -31,7 +31,7 @@ def _log_error(where, text):
         if os.path.isfile(p) and os.path.getsize(p) > 1024 * 1024:
             os.replace(p, p + '.old')
         with open(p, 'a', encoding='utf-8') as f:
-            f.write(f'\n[{time.strftime("%Y-%m-%d %H:%M:%S")}] {where}:\n{text}\n')
+            f.write(f'\n[{time.strftime("%Y-%m-%d %H:%M:%S")}] {where} (E33 Wardrobe {paths.app_label()}):\n{text}\n')
     except OSError:
         pass
 
@@ -206,10 +206,12 @@ class Api:
         if lua:
             menu = paths.menu_info(lua)
         else:
-            menu = {'installed': False, 'version': None, 'update': False,
-                    'bundled': paths.lua_version(os.path.join(paths.lua_template(), 'Scripts', 'main.lua'))}
+            menu = {'installed': False, 'version': None, 'build': None, 'update': False,
+                    'bundled': paths.lua_version(os.path.join(paths.lua_template(), 'Scripts', 'main.lua')),
+                    'bundled_build': paths.lua_build(os.path.join(paths.lua_template(), 'Scripts'))}
         return {
             'version': paths.app_version(),
+            'build': paths.app_build(),
             'first_run': not os.path.isfile(paths.settings_path()),
             'game': {'found': bool(g), 'root': root, 'paks': g['paks'] if g else None,
                      'store': g['store'] if g else None, 'source': g['source'] if g else None},
@@ -918,7 +920,10 @@ class Api:
         live = os.path.join(menu, live_name) if (menu and live_name) else None
         uel = os.path.join(ue, 'UE4SS.log') if (ue and with_ue) else None
         files = [f for f in (live, uel) if f]
-        key = (which, tuple((f, *self._stat(f)) for f in files))
+        # 'last': a stall open at the end is a freeze only once the game is gone, and ending a frozen game
+        # changes no file, so the game's state is part of the key (FIX3 C r2)
+        running = self._game_running() if which == 'last' else None
+        key = (which, tuple((f, *self._stat(f)) for f in files), running)
         version = hashlib.sha1(repr(key).encode('utf-8')).hexdigest()[:16]
         if known and known == version:
             return {'ok': True, 'unchanged': True, 'version': version, 'which': which}
@@ -926,7 +931,7 @@ class Api:
         if hit and hit[0] == key:
             res = hit[1]
         else:
-            res = mon.analyse(live=live, ue=uel, menu_dir=menu)
+            res = mon.analyse(live=live, ue=uel, menu_dir=menu, ended=None if running is None else not running)
             if which == 'ue4ss':
                 res['tail'] = res['ue_tail']
             res.pop('ue_tail', None)
@@ -944,21 +949,27 @@ class Api:
 
     @api_method
     def problems_text(self):
+        s = self.get_state()
+        m = s.get('menu') or {}
+        mine = f" (build {m['build']})" if m.get('build') else ''
+        builds = [f"E33 Wardrobe {paths.app_label()}",            # D18: the app's build and the menu files'
+                  f"Menu: {m.get('version') or 'not installed'}{mine} "
+                  f"(app has {m.get('bundled')}, build {m.get('bundled_build') or 'unknown'})"
+                  if m else f"Menu: couldn't be checked. {s.get('error') or ''}"]   # get_state failed (api_method)
         if self._monitor is not None:
             try:
-                return self._monitor.problems_text()
+                head, _, rest = self._monitor.problems_text().partition('\n')
+                return '\n'.join([head] + builds + [rest])
             except Exception:
                 _log_error('monitor.problems_text', traceback.format_exc())
-        s = self.get_state()
-        lines = [f"E33 Wardrobe {s.get('version')}"]
+        lines = builds[:1]
         g = s.get('game') or {}
         lines.append(f"Game: {g.get('root')} ({g.get('store') or 'store unknown'})" if g.get('found') else 'Game: not found')
         u = s.get('ue4ss') or {}
         lines.append(f"UE4SS: {u.get('version') or 'version unknown'}" if u.get('installed') else 'UE4SS: not installed')
         if u.get('problem'):
             lines.append('  ' + u['problem'])
-        m = s.get('menu') or {}
-        lines.append(f"Menu: {m.get('version') or 'not installed'} (app has {m.get('bundled')})")
+        lines.append(builds[1])
         lines.append('Live monitor: not available in this build.')
         return '\n'.join(lines) + '\n'
 

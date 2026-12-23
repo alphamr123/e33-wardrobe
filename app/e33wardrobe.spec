@@ -24,6 +24,9 @@ os.makedirs(_stamp_dir, exist_ok=True)
 STAMP = os.path.join(_stamp_dir, 'build_fingerprint.txt')
 with open(STAMP, 'w', encoding='utf-8') as _f:
     _f.write(e33common.code_fingerprint(TOOLS) + '\n')
+APP_STAMP = os.path.join(_stamp_dir, 'app_fingerprint.txt')     # the app's build: its own sources too (D18)
+with open(APP_STAMP, 'w', encoding='utf-8') as _f:
+    _f.write(e33common.app_fingerprint(ROOT) + '\n')
 
 
 def tree(src, dest):
@@ -42,7 +45,7 @@ datas = (tree(os.path.join(ROOT, 'app', 'ui'), os.path.join('app', 'ui'))
             for f in ('main.lua', 'menu.lua', 'config.example.lua', 'variants.lua')]
          + [(os.path.join(ROOT, f), '.') for f in ('LICENSE', 'THIRD_PARTY_NOTICES.md')]
          + [(os.path.join(ROOT, 'LICENSES'), 'LICENSES')]
-         + [(STAMP, '.')])
+         + [(STAMP, '.'), (APP_STAMP, '.')])
 binaries = [(os.path.join(ROOT, 'bin', f), 'bin') for f in ('retoc.exe', '7z.exe', '7z.dll')
             if os.path.isfile(os.path.join(ROOT, 'bin', f))]
 if os.environ.get('E33_REQUIRE_BIN') and len(binaries) < 3:

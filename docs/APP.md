@@ -150,7 +150,10 @@ While the game runs, the app reads the in-game menu's log (`live_log.txt`) and U
 lists problems in plain words:
 
 - the menu didn't start, UE4SS is too old, Lua errors;
-- the game stopped responding (and whether the menu was busy at the time);
+- the game stopped responding (and whether the menu was busy at the time), and a stall the session
+  ended in (a freeze, or perhaps a loading screen you closed);
+- long frames (short stutters), grouped: with no mod work before them, right after mod work, or the
+  mod's own work;
 - an outfit that shows nothing because it's made for another outfit;
 - textures filled in for a mod, assets that couldn't be loaded;
 - the game crashed or closed while the menu was working.
@@ -187,5 +190,6 @@ the running game. Switch it off in Setup ("Follow the game's logs while it runs"
 - **A mod failed to add**: the task list says why. Common: the game was running, or the download
   has no outfit files.
 - **Something looks wrong in game**: press Ctrl+F9 in game and attach `report.txt` (Game log tab:
-  **Open report.txt**) with **Copy problems** to a bug report.
+  **Open report.txt**) with **Copy problems** to a bug report. `report.txt`'s first line and the
+  app's window title name the build that made them ("build" and 12 letters and digits).
 - More: [TROUBLESHOOTING.md](TROUBLESHOOTING.md).

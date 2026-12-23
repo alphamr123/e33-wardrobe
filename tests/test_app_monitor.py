@@ -564,6 +564,317 @@ try:
     check('analyse() of a missing file: empty, no error', a['problems'] == [] and a['tail'] == [] and a['lines'] == 0
           and a['ended'] is None, a)
 
+    # ------------------------------------------------------------------ D8: a stall still open when the log ended
+    # book ch 19: the session of 15 Oct 01:55 ended in a 141 s stall (no "ran again" after it), and the
+    # tab gave it the item of a stall still going. A live, growing log must not be called one early.
+    g5 = Game(os.path.join(tmp, 'game5'))
+    proc5 = {'v': True}
+    m5 = mon.Monitor(g5.paths, process_check=lambda: proc5['v'], crash_dir=None, process_interval=0)
+    g5.new_live_session(600)
+    g5.live(601, 'log: ' + ready)
+    g5.live(610, f'WATCHDOG: the game thread has not run for 6 s; mod state: idle (since {hms(604)})')
+    g5.live(611, 'WATCHDOG: the game thread ran again after 7 s')
+    g5.live(650, f'WATCHDOG: the game thread has not run for 6 s; mod state: idle (since {hms(644)})')
+    g5.live(650, 'WATCHDOG: last mod step: idle')
+    m5.poll_once()
+    g5.live(785, f'WATCHDOG: the game thread has not run for 141 s; mod state: idle (since {hms(644)})')
+    m5.poll_once()
+    k = keys(m5)
+    p = k.get('watchdog-idle')
+    check('D8 live: an open stall while the game runs is a stall still going, not a freeze',
+          p and p['title'] == 'The game stopped responding for 141 s' and p['level'] == 'warn'
+          and 'froze' not in p['title'], p)
+    m5._live.grew -= 21                         # the game still runs, the log quiet (a crash dump holds the threads)
+    m5.poll_once()
+    p = keys(m5).get('watchdog-idle')
+    check('D8 live: the game still runs and the log is quiet for 21 s: not a freeze',
+          p and p['title'] == 'The game stopped responding for 141 s', p)
+    m5._live.grew += 21
+    proc5['v'] = False
+    m5.poll_once()
+    p = keys(m5).get('watchdog-idle')
+    check('D8 live: the process check says gone, but the log grew just now: not yet (an exe the check may not know)',
+          p and p['title'] == 'The game stopped responding for 141 s', p)
+    m5._live.grew -= 16                         # 16 s later: a stall's next WATCHDOG line may still come (15 s)
+    m5.poll_once()
+    p = keys(m5).get('watchdog-idle')
+    check('D8 live: the process gone and the log quiet for 16 s: not yet', p and 'froze' not in p['title'], p)
+    m5._live.grew -= 5                          # 21 s: no WATCHDOG line came, as one does every 15 s
+    m5.poll_once()
+    k = keys(m5)
+    p = k.get('watchdog-idle')
+    check('D8 live: the game gone during the stall -> the freeze the session ended in, error, the same one item',
+          p and p['title'] == 'The game froze: 141 s or more without a response, then the session ended'
+          and p['level'] == 'error' and p['count'] == 1 and p['first'] == hms(650) and p['last'] == hms(785), p)
+    check('  its detail: the menu was idle, the game never ran again; the hint: start once, send report.txt',
+          p and 'The menu was idle, so the freeze came from the game itself' in p['detail']
+          and 'did not run again' in p['detail'] and 'loading screens' not in p['detail']
+          and 'Start the game once' in p['hint'] and 'report.txt' in p['hint'], p and (p['detail'], p['hint']))
+    check('  the stall that went on before it stays "went on"',
+          k.get('watchdog-idle-went-on', {}).get('title') == 'The game paused for 7 s, then went on', list(k))
+    check('  problems_text says it too', 'The game froze: 141 s or more' in m5.problems_text())
+    check('  the stored item is unchanged (the page view is worked out when the game is gone)',
+          m5.problems['watchdog-idle']['title'] == 'The game stopped responding for 141 s')
+    proc5['v'] = True
+    g5.new_live_session(900)
+    m5.poll_once()
+    p = keys(m5).get('previous-session')
+    check('  the next game start: the previous-session item names the freeze',
+          p and 'The game froze: 141 s or more' in p['detail'], p)
+    # a stall that went on, then the game closed: not a freeze
+    g5.live(910, f'WATCHDOG: the game thread has not run for 9 s; mod state: idle (since {hms(901)})')
+    g5.live(911, 'WATCHDOG: the game thread ran again after 10 s')
+    m5.poll_once()
+    proc5['v'] = False
+    m5._live.grew -= 21
+    m5.poll_once()
+    p = keys(m5).get('watchdog-idle')
+    check('D8 live: a stall that went on, then the game closed: still "paused, then went on"',
+          p and p['title'] == 'The game paused for 10 s, then went on' and p['level'] == 'info', p)
+    # no process check: growth can't tell a closed game from a stall (the watchdog writes every 15 s)
+    m6 = mon.Monitor(g5.paths, process_check=None, crash_dir=None)
+    g5.live(950, f'WATCHDOG: the game thread has not run for 36 s; mod state: idle (since {hms(914)})')
+    m6.poll_once()
+    m6.poll_once()
+    p = keys(m6).get('watchdog-idle')
+    check('D8 live: no process check: an open stall is never called a freeze',
+          p and p['title'] == 'The game stopped responding for 36 s' and p['level'] == 'warn', p)
+    # the process check hasn't answered yet (its thread is slow at app start): not a freeze either
+    m7 = mon.Monitor(g5.paths, process_check=lambda: False, crash_dir=None)
+    m7._proc_thread = type('T', (), {'is_alive': lambda self: True})()
+    m7.poll_once()
+    p = keys(m7).get('watchdog-idle')
+    check('D8 live: before the first answer of the process check: not a freeze',
+          p and p['title'] == 'The game stopped responding for 36 s', p)
+    # review S2: the first look at a log that ends in a stall, the process check saying "not running" (an exe it
+    # doesn't know, or tasklist failing): judged by the file's own time, as growth is not known yet
+    g9 = Game(os.path.join(tmp, 'game9'))
+    g9.new_live_session(600)
+    g9.live(640, f'WATCHDOG: the game thread has not run for 36 s; mod state: idle (since {hms(604)})')
+    m10 = mon.Monitor(g9.paths, process_check=lambda: False, crash_dir=None, process_interval=0)
+    m10.poll_once()
+    p = keys(m10).get('watchdog-idle')
+    check('D8 live, first look at a file written just now, process "not running": not a freeze',
+          p and p['title'] == 'The game stopped responding for 36 s', p)
+    old = time.time() - 16
+    os.utime(g9.live_path, (old, old))
+    m10 = mon.Monitor(g9.paths, process_check=lambda: False, crash_dir=None, process_interval=0)
+    m10.poll_once()
+    p = keys(m10).get('watchdog-idle')
+    check('  the same file last written 16 s ago: not yet (the watchdog writes every 15 s)',
+          p and p['title'] == 'The game stopped responding for 36 s', p)
+    old = time.time() - 60
+    os.utime(g9.live_path, (old, old))
+    m11 = mon.Monitor(g9.paths, process_check=lambda: False, crash_dir=None, process_interval=0)
+    m11.poll_once()
+    p = keys(m11).get('watchdog-idle')
+    check('  the same file last written 60 s ago: the freeze the session ended in',
+          p and p['title'].startswith('The game froze: 36 s or more'), p)
+    # review S1: 1.3.0 wrote no "ran again"; its loop's other lines after the WATCHDOG line say the game went on
+    g10 = Game(os.path.join(tmp, 'game10'))
+    g10.new_live_session(600)
+    g10.live(640, f'WATCHDOG: the game thread has not run for 36 s; mod state: idle (since {hms(604)})')
+    g10.live(640, 'WATCHDOG: last mod step: skin class check')
+    g10.live(640, '  step   -115 ms: skin class check (x29)')
+    a = mon.analyse(live=g10.live_path, ended=True)
+    p = {x['key']: x for x in a['problems']}.get('watchdog-idle')
+    check('D8 (review S1): only the watchdog\'s own lines after the stall: froze', p and 'froze' in p['title'], p)
+    g10.live(642, 'hitch: a frame took 353 ms (mod work in the tick before: 0 ms; last mod step: skin class check)')
+    a = mon.analyse(live=g10.live_path, ended=True)
+    p = {x['key']: x for x in a['problems']}.get('watchdog-idle')
+    check('  a 1.3.0 log: a hitch line after it (no "ran again" in that build): the game went on, not a freeze',
+          p and p['title'] == 'The game stopped responding for 36 s' and p['level'] == 'warn', p)
+    g10.live(660, f'WATCHDOG: the game thread has not run for 41 s; mod state: idle (since {hms(619)})')
+    a = mon.analyse(live=g10.live_path, ended=True)
+    p = {x['key']: x for x in a['problems']}.get('watchdog-idle')
+    check('  a later stall with nothing after it: froze', p and p['title'].startswith('The game froze: 41 s'), p)
+    # review S3: an idle stall under 30 s open at the end may be a loading screen the player closed
+    g11 = Game(os.path.join(tmp, 'game11'))
+    g11.new_live_session(600)
+    g11.live(610, f'WATCHDOG: the game thread has not run for 7 s; mod state: idle (since {hms(603)})')
+    a = mon.analyse(live=g11.live_path, ended=True)
+    p = {x['key']: x for x in a['problems']}.get('watchdog-idle')
+    check('D8 (review S3): an idle stall of 7 s open at the end: warn, "then the session ended", not "froze"',
+          p and p['level'] == 'warn'
+          and p['title'] == 'The game stopped responding for 7 s or more, then the session ended'
+          and 'froze' not in p['title'] and 'loading screen' in p['detail']
+          and p['hint'].startswith('If the game froze'),
+          p)
+    g11.live(632, f'WATCHDOG: the game thread has not run for 29 s; mod state: idle (since {hms(603)})')
+    a = mon.analyse(live=g11.live_path, ended=True)
+    p = {x['key']: x for x in a['problems']}.get('watchdog-idle')
+    check('  29 s: still the warning', p and p['level'] == 'warn' and 'froze' not in p['title'], p)
+    g11.live(633, f'WATCHDOG: the game thread has not run for 30 s; mod state: idle (since {hms(603)})')
+    a = mon.analyse(live=g11.live_path, ended=True)
+    p = {x['key']: x for x in a['problems']}.get('watchdog-idle')
+    check('  30 s: the freeze, error', p and p['level'] == 'error' and p['title'].startswith('The game froze: 30 s'), p)
+
+    # analyse(): a finished log
+    g6 = Game(os.path.join(tmp, 'game6'))
+    g6.new_live_session(600)
+    g6.live(601, 'log: ' + ready)
+    g6.live(640, '  change BP_Character_Camp_Lune_C_1 [Lune].CharacterMesh0: mat7 texture Base Color Map: a -> b')
+    g6.live(646, 'WATCHDOG: the game thread has not run for 6 s; mod state: apply pass (after map load) '
+                 f'(since {hms(640)})')
+    g6.live(646, 'WATCHDOG: last mod step: components: property Face')
+    a = mon.analyse(live=g6.live_path, ended=True)
+    p = {x['key']: x for x in a['problems']}.get('watchdog-work')
+    check('D8 analyse(ended): a stall while the menu worked, open at the end -> froze, error',
+          p and p['title'] == 'The game froze: 6 s or more without a response, then the session ended'
+          and p['level'] == 'error', p)
+    check('  its detail keeps the state, what the menu logged last and the call; adds that the game never ran again',
+          p and 'apply pass (after map load)' in p['detail'] and 'The last thing it logged' in p['detail']
+          and 'components: property Face' in p['detail']
+          and p['detail'].endswith('did not run again before its log ended: it was closed, ended in Task Manager '
+                                   'or crashed.'),
+          p and p['detail'])
+    a = mon.analyse(live=g6.live_path, ended=False)
+    p = {x['key']: x for x in a['problems']}.get('watchdog-work')
+    check('D8 analyse(ended=False): a live_log.txt the game still writes: not a freeze',
+          p and p['title'] == 'The game stopped responding for 6 s' and p['level'] == 'warn', p)
+    real = mon._game_running
+    try:
+        mon._game_running = lambda: True
+        a = mon.analyse(live=g6.live_path)
+        p = {x['key']: x for x in a['problems']}.get('watchdog-work')
+        check('D8 analyse(live_log.txt) while the game runs: not a freeze', p and 'froze' not in p['title'], p)
+        mon._game_running = lambda: False
+        a = mon.analyse(live=g6.live_path)
+        p = {x['key']: x for x in a['problems']}.get('watchdog-work')
+        check('D8 analyse(live_log.txt) after the game closed: a freeze', p and 'froze' in p['title'], p)
+        mon._game_running = lambda: True
+        g6.new_live_session(700)                     # now live_log_previous.txt: always a finished log
+        a = mon.analyse(live=os.path.join(g6.menu, 'live_log_previous.txt'))
+        p = {x['key']: x for x in a['problems']}.get('watchdog-work')
+        check('D8 analyse(live_log_previous.txt): finished, also while a game runs', p and 'froze' in p['title'], p)
+    finally:
+        mon._game_running = real
+
+    # ------------------------------------------------------------------ D13: long frames (hitch lines)
+    g7 = Game(os.path.join(tmp, 'game7'))
+    g7.new_live_session(600)
+    g7.live(601, 'log: ' + ready)
+    for n in range(35):
+        g7.live(602 + n, f'hitch: a frame took {150 + n} ms (mod work in the tick before: 0 ms; last mod step: idle; '
+                         'BeginPlay hook meanwhile: 0 ms in 0 call(s))')
+    g7.live(640, 'hitch: a frame took 5257 ms (mod work in the tick before: 0 ms; last mod step: skin class check)')
+    g7.live(641, 'stats (60 s): 170 actor look(s) in 1073 ms (slowest BP_X 344 ms), 4 mesh set(s), '
+                 '2 pass(es) in 300 ms, '
+                 '36 hitch(es) (worst 5257 ms), 0 object(s) skipped (loading/destroyed), 0 wait(s) for calm, '
+                 'BeginPlay hook 91 ms in 40 call(s)')
+    g7.live(642, 'slow look: BP_CharacterSkinBase_Lune_C_2147468126 344 ms; most time in: mesh of a component 300 ms')
+    m8 = mon.Monitor(g7.paths, process_check=lambda: True, crash_dir=None, process_interval=0)
+    m8.poll_once()
+    k = keys(m8)
+    p = k.get('hitch-game')
+    check('D13: 36 long frames with no mod work before them -> one info item, count 36, the longest in the title',
+          p and p['level'] == 'info' and p['count'] == 36
+          and p['title'] == '36 long frames (longest 5.3 s) with no mod work before them', p)
+    check('  plainly: 0 ms of mod work in the tick before; loading screens do this; nothing to do',
+          p and '0 ms of mod work in the tick before each one. Loading screens' in p['detail']
+          and 'game itself' not in p['detail']
+          and p['hint'] == 'Nothing to do.' and 'hook' not in p['detail'], p and (p['detail'], p['hint']))
+    check('  its lines: the newest 25', p and len(p['lines']) == 25 and 'took 5257 ms' in p['lines'][-1],
+          p and len(p['lines']))
+    check('  stats and slow look lines are no items', set(k) == {'hitch-game'}, list(k))
+    g7.live(650, 'hitch: a frame took 310 ms (mod work in the tick before: 0 ms; last mod step: skin class check; '
+                 'BeginPlay hook meanwhile: 91 ms in 12 call(s))')
+    g7.live(651, 'hitch: a frame took 400 ms (mod work in the tick before: 128 ms; last mod step: pass; '
+                 'BeginPlay hook meanwhile: 3 ms in 1 call(s))')
+    g7.live(652, "hitch: the mod's own work took 288 ms in one frame (last mod step: mesh of a component)")
+    g7.live(653, "hitch: the mod's own work took 757 ms in one frame (last mod step: watch: FindAllOf BP_X_C)")
+    g7.live(654, 'WATCHDOG: the game thread has not run for 7 s; mod state: idle (since 00:00:01)')
+    m8.poll_once()
+    k = keys(m8)
+    p = k.get('hitch-game')
+    check('  the mod\'s hook during one of them is named, with its time; "the game itself was busy" is dropped',
+          p and p['count'] == 37 and p['title'] == '37 long frames (longest 5.3 s) with no mod work before them'
+          and 'hook for new characters' in p['detail'] and '91 ms' in p['detail']
+          and 'game itself' not in p['detail'], p)
+    p = k.get('hitch-mod')
+    check('D13: a long frame right after mod work: its own item, the mod\'s time named, no blame',
+          p and p['level'] == 'info' and p['count'] == 1
+          and p['title'] == 'A long frame (400 ms) right after mod work'
+          and '128 ms' in p['detail'] and 'came after that work' in p['detail'] and "game's time" not in p['detail']
+          and 'report.txt' in p['hint'], p)
+    g7.live(655, 'hitch: a frame took 200 ms (mod work in the tick before: 5 ms; last mod step: pass; '
+                 'BeginPlay hook meanwhile: 1 ms in 1 call(s))')
+    m8.poll_once()
+    p = keys(m8).get('hitch-mod')
+    check('  a second, smaller one: the most mod work and hook time are kept, not the last',
+          p and p['count'] == 2 and p['title'] == '2 long frames (longest 400 ms) right after mod work'
+          and 'up to 128 ms' in p['detail'] and '3 ms at most' in p['detail'], p)
+    p = k.get('hitch-own')
+    check("D13: the mod's own work: its own item, said so",
+          p and p['level'] == 'info' and p['count'] == 2
+          and p['title'] == "The mod's own work made 2 long frames (longest 757 ms)", p)
+    pr = [x['key'] for x in m8.snapshot()['problems']]
+    hk = [i for i, x in enumerate(pr) if x.startswith('hitch-')]
+    check('  they sort after other info items (here a short stall)', len(hk) == 3 and 'watchdog-idle' in pr
+          and pr.index('watchdog-idle') < min(hk), pr)
+    g8 = Game(os.path.join(tmp, 'game8'))
+    g8.new_live_session(600)
+    g8.live(602, "hitch: the mod's own work took 288 ms in one frame (last mod step: mesh of a component)")
+    m9 = mon.Monitor(g8.paths, process_check=lambda: True, crash_dir=None, process_interval=0)
+    m9.poll_once()
+    p = keys(m9).get('hitch-own')
+    check('D13: one frame: "a long frame", no "them"',
+          p and p['title'] == "The mod's own work made a long frame (288 ms)", p)
+    g8.live(603, 'hitch: a frame took 439 ms (mod work in the tick before: 0 ms; last mod step: idle)')
+    m9.poll_once()
+    p = keys(m9).get('hitch-game')
+    check('  "before it", "the tick before it"', p and p['title'] == 'A long frame (439 ms) with no mod work before it'
+          and 'in the tick before it. Loading screens' in p['detail'] and 'game itself' not in p['detail'], p)
+    g8.live(604, 'hitch: a frame took 1000 ms (mod work in the tick before: 0 ms; last mod step: idle)')
+    m9.poll_once()
+    p = keys(m9).get('hitch-game')
+    check('  exactly 1000 ms reads "1.0 s"',
+          p and p['title'] == '2 long frames (longest 1.0 s) with no mod work before them', p)
+    g8.new_live_session(700)
+    m9.poll_once()
+    check('D13: long frames alone are not "problems" of the previous session', keys(m9) == {}, list(keys(m9)))
+
+    # ------------------------------------------------------------------ the archived logs (E33_ARCHIVED_LOGS)
+    arch = os.environ.get('E33_ARCHIVED_LOGS')
+    if not arch:
+        print('SKIP archived logs: set E33_ARCHIVED_LOGS to the folder that holds E33\\reports and '
+              'e33_wardrobe\\reports')
+    else:
+        def arc(rel, **kw):
+            res = mon.analyse(live=os.path.join(arch, rel), **kw)
+            return {x['key']: x for x in res['problems']}
+        k = arc(r'E33\reports\2026-10-14b_ue4ss1176_fix10-11_sessions1-6\5\live_log.txt', ended=True)
+        p = k.get('watchdog-idle')
+        check('archive 15 Oct 01:55 (the freeze session): froze, 141 s', p and p['level'] == 'error'
+              and p['title'] == 'The game froze: 141 s or more without a response, then the session ended', p)
+        check('  its 13 s load before it went on', k.get('watchdog-idle-went-on', {}).get('title')
+              == 'The game paused for 13 s, then went on', list(k))
+        k = arc(r'E33\reports\2026-10-14b_ue4ss1176_fix10-11_sessions1-6\6\live_log_previous.txt')
+        check('  the same session as live_log_previous.txt: froze without being told',
+              'froze' in k.get('watchdog-idle', {}).get('title', ''), list(k))
+        k = arc(r'E33\reports\2026-10-14b_ue4ss1176_fix10-11_sessions1-6\5\live_log.txt', ended=False)
+        check('  read as a live log: a stall still going',
+              k.get('watchdog-idle', {}).get('title') == 'The game stopped responding for 141 s', list(k))
+        k = arc(r'e33_wardrobe\reports\2026-10-17_1452_crash\live_log.txt', ended=True)
+        p = k.get('watchdog-work')
+        check('archive 17 Oct 14:52: froze while the menu worked, with its call',
+              p and p['title'].startswith('The game froze: 6 s or more')
+              and 'components: property Face' in p['detail'], p)
+        k = arc(r'e33_wardrobe\reports\2026-10-17_1615_crash\live_log.txt', ended=True)
+        check('archive 17 Oct 16:15: froze, 353 s', k.get('watchdog-idle', {}).get('title', '').startswith(
+            'The game froze: 353 s or more'), list(k))
+        k = arc(r'e33_wardrobe\reports\2026-10-17_2156_crash\live_log.txt', ended=True)
+        check('archive 17 Oct 21:56 (no stall at the end): nothing froze',
+              not any('froze' in x['title'] for x in k.values()), [x['title'] for x in k.values()])
+        k = arc(r'E33\reports\2026-10-14a_ue4ss1125_fix9\1\live_log.txt', ended=True)
+        check('archive 14 Oct 21:51 (1.3.0, no "ran again"; hitch, stats and pass lines after its last stall): '
+              'no freeze',
+              not any('froze' in x['title'] or 'session ended' in x['title'] for x in k.values()),
+              [x['title'] for x in k.values()])
+        p = k.get('hitch-game')
+        check('archive 14 Oct 21:51: its 36 hitch lines are one item of 36',
+              p and p['count'] == 36 and not any(x.startswith(('hitch-mod', 'hitch-own')) for x in k), (p, list(k)))
+
     # ------------------------------------------------------------------ speed
     t = time.perf_counter()
     for _ in range(1000):
@@ -591,6 +902,17 @@ try:
     m4.poll_once()
     check('no paths: empty monitor, "No problems" text', 'No problems seen this session.' in m4.problems_text()
           and m4.snapshot()['problems'] == [])
+    for ready, want in (('1.4.0 ready (6 policy hook(s), build 0123456789ab) - press DEL for the menu. x',
+                         'in-game menu: started (1.4.0, build 0123456789ab)'),
+                        ('1.4.0 ready (6 policy hook(s), build unknown) - press DEL for the menu.',
+                         'in-game menu: started (1.4.0, build unknown)'),
+                        ('1.1.0 ready (6 policy hook(s)) - press DEL for the menu.', 'in-game menu: started (1.1.0)')):
+        m6 = mon.Monitor(lambda: {'game_root': None, 'paks': None, 'ue4ss_dir': None, 'menu_dir': None},
+                         process_check=None, crash_dir=None)
+        m6._mod_msg(ready, 'live', None)
+        check(f'(D18) problems_text: the running menu\'s build from its ready line: "{want}"',
+              m6.problems_text().splitlines()[1].endswith(want) and m6.snapshot()['menu_active'],
+              m6.problems_text().splitlines()[:2])
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

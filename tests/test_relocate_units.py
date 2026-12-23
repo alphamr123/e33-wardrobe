@@ -911,6 +911,111 @@ def main():
                   if t not in br.DOC_FILES)
     check('the Tools zip docs: all listed exist, none forgotten, no link to a doc left out',
           not gone and not unlisted and not dead, (gone, unlisted, dead))
+    # C41: a file name with a lone UTF-16 surrogate (read_utoc keeps one since C38) must not stop the run
+    # where it is written. relocate_console.txt and relocate_log.txt escape it (backslashreplace, as the
+    # console does: safe_console); variants.lua writes it as Lua's \u{D800} (Lua reads "\ud800" as a
+    # syntax error, which would lose the whole menu); the JSON files escape it already (ensure_ascii)
+    odd = 'Mod/T_B\ud800'
+    tmp41 = tempfile.mkdtemp(prefix='e33t41_')
+    saved41 = sys.stdout, sys.stderr
+    try:
+        sys.stdout = sys.stderr = io.StringIO()          # stands in for the console
+        tee41 = e33_relocate.ConsoleTee()
+        try:
+            tee41.start(os.path.join(tmp41, 'relocate_console.txt'), ['--mod', odd])
+            print('package', odd)
+            tee41.file_only('note ' + odd)
+            con41 = 'ok'
+        except Exception as e:
+            con41 = repr(e)
+        finally:
+            tee41.stop()
+            sys.stdout, sys.stderr = saved41
+        raw_con = open(os.path.join(tmp41, 'relocate_console.txt'), 'rb').read()
+        check('C41: relocate_console.txt: a name with a lone surrogate is written escaped (header, print, file_only), '
+              'the run goes on', con41 == 'ok' and raw_con.count(b'Mod/T_B\\ud800') == 3, ascii((con41, raw_con[-200:])))
+        rl41 = e33_relocate.RunLog()
+        try:
+            rl41.start(os.path.join(tmp41, 'relocate_log.txt'))
+            rl41.write('> retoc unpack ' + odd + '\n')
+            log41 = 'ok'
+        except Exception as e:
+            log41 = repr(e)
+        finally:
+            rl41.close()
+        raw_log = open(os.path.join(tmp41, 'relocate_log.txt'), 'rb').read()
+        check('  relocate_log.txt (the retoc commands) too', log41 == 'ok' and b'Mod/T_B\\ud800' in raw_log,
+              ascii((log41, raw_log)))
+        q41 = e33_relocate.lua_quote('a\ud800b"\\\n')
+        check('  lua_quote: a lone surrogate as \\u{D800}, after the other escapes', q41 == '"a\\u{D800}b\\"\\\\\\n"',
+              ascii(q41))
+        vl41 = os.path.join(tmp41, 'variants.lua')
+        try:
+            e33_relocate.write_variants_lua(vl41, [{'name': 'Odd', 'slots': [{'id': odd, 'label': 'T_B\ud800', 'variants': [
+                {'id': odd + '/v', 'label': 'v', 'map': {'/Game/A/T_B\ud800': '/Game/B/T_B\ud800'},
+                 'classes': {}}]}]}])
+            src41 = open(vl41, 'rb').read().decode('utf-8')          # a valid UTF-8 file
+            var41 = 'ok'
+        except Exception as e:
+            src41, var41 = '', repr(e)
+        check('  variants.lua: written as valid UTF-8, the name as \\u{D800}', var41 == 'ok' and src41.count('T_B\\u{D800}') == 6,
+              ascii((var41, src41[-300:])))
+        try:
+            from lupa import lua54
+            t41 = lua54.LuaRuntime(encoding=None).execute(src41)
+            lua41 = t41[1][b'slots'][1][b'label'] == 'T_B\ud800'.encode('utf-8', 'surrogatepass')
+        except ImportError:
+            lua41 = None
+        except Exception as e:
+            lua41 = repr(e)
+        if lua41 is not None:
+            check("  ... and Lua reads it: the label's bytes are what Python's utf-8 'surrogatepass' gives",
+                  lua41 is True, ascii(lua41))
+        e33_relocate.write_json(os.path.join(tmp41, 'r.json'), {odd: 1})
+        check('  relocate_report.json and the registry (write_json, json.dump): escaped, read back the same',
+              json.load(open(os.path.join(tmp41, 'r.json'), encoding='utf-8')) == {odd: 1})
+    finally:
+        sys.stdout, sys.stderr = saved41
+        shutil.rmtree(tmp41, ignore_errors=True)
+    # FIX3 r2 (group D's open question 4): a piped run outside UTF-8 mode, in a code page without the
+    # mod name's characters, must not crash printing it (e33common.safe_console escapes it). run_suites
+    # starts the suites in UTF-8 mode, so the child gets cp1252 explicitly, on any runner.
+    import subprocess
+    if e33common.game_running(fresh=True):          # --remove refuses while the game runs (review P3)
+        print('SKIP piped run outside UTF-8 mode: the game is running (--remove refuses)')
+    else:
+        tmpP = tempfile.mkdtemp(prefix='e33tpipe_')
+        try:
+            os.makedirs(os.path.join(tmpP, 'Paks'))
+            os.makedirs(os.path.join(tmpP, 'lua'))
+            open(os.path.join(tmpP, 'Paks', 'global.utoc'), 'wb').close()        # makes it a Paks folder
+            envP = {k: v for k, v in os.environ.items() if k not in ('PYTHONUTF8', 'PYTHONIOENCODING')}
+            envP.update(PYTHONUTF8='0', PYTHONIOENCODING='cp1252')
+            runP = subprocess.run([sys.executable, os.path.join(tools, 'e33_relocate.py'), '--paks',
+                                   os.path.join(tmpP, 'Paks'), '--lua-dir', os.path.join(tmpP, 'lua'),
+                                   '--remove', 'Mod\u2192\u03a9'], capture_output=True, timeout=120, env=envP,
+                                  stdin=subprocess.DEVNULL)
+            outP = (runP.stdout + runP.stderr).decode('cp1252', 'replace')
+        finally:
+            shutil.rmtree(tmpP, ignore_errors=True)
+        check('piped run outside UTF-8 mode (cp1252): --remove of a name it cannot show says "not in the wardrobe"',
+              runP.returncode == 1 and '"Mod\\u2192\\u03a9" is not in the wardrobe' in outP
+              and 'Traceback' not in outP, ascii((runP.returncode, outP[-400:])))
+    # FIX3 r3 (review P2): fixes.json keeps names as UTF-8 (ensure_ascii=False). A lone surrogate in a mod
+    # name is written as JSON's own \ud800 escape, so saving (--remove of a disabled mod, the app's fix
+    # editor) doesn't stop on it, and it reads back the same
+    tmpF = tempfile.mkdtemp(prefix='e33tfix_')
+    try:
+        try:
+            e33fixes.save(tmpF, {'mods': {'M\ud800\u03a9': {'disabled': True}}})
+            fxF = e33fixes.load(tmpF, strict=True).get('mods')
+        except Exception as e:
+            fxF = repr(e)
+        rawF = open(e33fixes.fixes_path(tmpF), 'rb').read() if os.path.isfile(e33fixes.fixes_path(tmpF)) else b''
+    finally:
+        shutil.rmtree(tmpF, ignore_errors=True)
+    check('fixes.json: a mod name with a lone surrogate is saved (as \\ud800) and read back; other names stay UTF-8',
+          fxF == {'M\ud800\u03a9': {'disabled': True}} and b'"M\\ud800\xce\xa9"' in rawF, ascii((fxF, rawF[-120:])))
     print(f'\n{fails} failure(s)')
     return 1 if fails else 0
 

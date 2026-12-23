@@ -475,7 +475,8 @@ def main():
     G.settle()
     live = open(os.path.join(mod, 'live_log.txt'), encoding='utf-8').read()
     check('Fix look passes the name the game gave the character when it assigned the skin; the game re-dresses',
-          G.FIXARG == 'Lune' and W.lastFix().n == 1 and 're-dressed 1 of 1 character(s) (Lune)' in G.getlog()
+          G.FIXARG == 'Lune' and W.lastFix().n == 1 and ('asked the game to re-dress 1 of 1 character(s) (Lune); the game may re-dress only '
+          'the one it shows') in G.getlog()
           and 'ApplyCurrentCharacterSkin(NameProperty Character Name) - calling it with each character\'s name' in live,
           (G.FIXARG, G.getlog()[-300:]))
     shutil.rmtree(tmp, ignore_errors=True)   # Windows: the Lua state still holds live_log.txt open

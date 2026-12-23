@@ -902,6 +902,41 @@ def main():
           'under the outfit', row0 == 'ON / ON' and row1 == 'ON / OFF' and 'skin_under = false' in st2
           and G2.rowValue('Skin Light') == 'on · made for base body' and mesh2().startswith('/Game/Characters/ZWCOMP/'),
           (row0, row1, G2.rowValue('Skin Light'), mesh2()))
+    # C42: the mod knows only that it asked; the game may re-dress only the character it shows.
+    # Here no skin component takes the call (n = 0); then, for the status text, one that did (n = 1).
+    G2.click('Fix look')
+    G2.runLoops(2)
+    fx0 = G2.textsShown()
+    L2.execute('''                                -- the API table menu.lua was given (its upvalue W)
+      local seen, api = {}, nil
+      local function walk(f, d)
+        if api or seen[f] or d > 10 then return end
+        if type(f) == "table" then
+          seen[f] = true
+          for _, x in pairs(f) do walk(x, d + 1) end
+        elseif type(f) == "function" then
+          seen[f] = true
+          for i = 1, 255 do
+            local n, v = debug.getupvalue(f, i)
+            if not n then break end
+            if n == "W" and type(v) == "table" and v.fixLook then api = v return end
+            walk(v, d + 1)
+          end
+        end
+      end
+      walk(_G, 0)
+      api.fixLook = function() end
+      api.lastFix = function() return { n = 1, tried = 1 } end''')
+    G2.click('Fix look')
+    G2.runLoops(2)
+    fx = G2.textsShown()
+    check('C42: Fix look\'s status says the game was asked, not that it re-dressed: "asked the game to re-dress 1 '
+          '(it may do only the leader); your picks are applied again"', 'the game re-dressed' not in fx
+          and 'asked the game to re-dress 1 (it may do only the leader); your picks are applied again' in fx,
+          [x for x in fx.split('\n') if 'picks are' in x])
+    check('  no call taken: "your picks are applied again (the game\'s own re-dress didn\'t respond)", as before',
+          "your picks are applied again (the game's own re-dress didn't respond)" in fx0,
+          [x for x in fx0.split('\n') if 'picks are' in x])
     shutil.rmtree(tmp2, ignore_errors=True)
 
     base.av_check(check, [L, L2])

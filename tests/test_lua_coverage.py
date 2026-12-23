@@ -368,13 +368,14 @@ def main():
     check('a leftover worn mesh on a skin actor goes back to the outfit\'s own mesh',
           mesh(G.SKINBODY) == CHIC + '.SK_Lune_Chic_Skin', mesh(G.SKINBODY))
 
-    # ---- Fix look: the game is asked to re-dress (it does so for the character it shows), then
-    # the picks are applied again
+    # ---- Fix look: the game is asked to re-dress (it may do so only for the character it shows),
+    # then the picks are applied again
     W.fixLook()
     G.settle()
     G.runDelayed()
     check('Fix look asks the game to re-dress (ApplyCurrentCharacterSkin) and re-applies', G.REDRESSED == 1
-          and 'Fix look: the game re-dressed 1 of 1 character(s)' in G.getlog() and 'after Fix look' in
+          and ('Fix look: asked the game to re-dress 1 of 1 character(s); the game may re-dress only the one it '
+          'shows') in G.getlog() and 'after Fix look' in
           open(os.path.join(mod, 'live_log.txt'), encoding='utf-8').read(), G.REDRESSED)
     # PC: ApplyCurrentCharacterSkin failed on every skin component ("0 of 13") in every session
     L.execute('SKINCOMP._f.ApplyCurrentCharacterSkin = function() error("Function not found") end')

@@ -98,6 +98,12 @@ Before you close the game:
 To make freezes less likely, use the recommended UE4SS settings in
 [INSTALL.md](INSTALL.md#1-the-in-game-menu) (hot reload off, GUI closed).
 
+After the game is closed, the app's **Game log** tab shows a stall that never ended as "The game
+froze" (or, for a short one while the menu was idle, "then the session ended": perhaps a loading
+screen you closed). Short stutters are listed too, grouped as long frames: those "with no mod work
+before them" are usually the game's own (loading screens, map changes and battles starting do this);
+those "right after mod work" or made by "the mod's own work" are worth a report only if frequent.
+
 ## If the game crashes
 
 When the game closes with a crash message, UE4SS has written `ue4ss\crash_<date>.dmp`. Before you

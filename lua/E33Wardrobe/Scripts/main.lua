@@ -850,18 +850,17 @@ local function propOf(obj, name, ...)
     if not key then return nil end
     -- A read by name walks the class's property list. PC 17 Oct 14:52 crash (UE4SS AV in
     -- FFieldClassVariant::GetFName under its property cache and FindProperty): the read of a camp
-    -- actor's "Face", 3 s after a fast travel into camp. The cause is a guess. This check came from
-    -- one guess, that the class was still loading or being destroyed: such a class is not read
-    -- (nil, as for a name it lacks; a later pass may read it), and the skip is logged once per
-    -- class until the next map load. No archived log shows it firing: none of the 16 archived
-    -- sessions run with it (17 Oct 15:25 to 4 Nov) has a "skipped reading" line; later sessions,
-    -- such as those of 17 Nov, are not archived. So nothing in the logs supports that guess or
-    -- rules it out. The working guess is a stale entry in UE4SS's property cache (meshComponents;
-    -- book ch 17), also unproven. The same fault on 2 Nov 23:05, with no logs, is unexplained. A
-    -- class key in a dump is no proof of a read by name: propOf makes it before any read,
-    -- TRACE.classKey is also called by TRACE.outfitActor, meshComponents, isSkinActor and
-    -- isWardrobeActor, and an apply pass writes the same form into EXTRA_CLASS. The alive check
-    -- runs once per class per game-thread call.
+    -- actor's "Face", 3 s after a fast travel into camp. 2 Nov 23:05, the same fault: register Xmm0
+    -- held "Body" (at 14:52 it held "Face", the logged read), very likely the trace re-check's read
+    -- of Body (since gone; an inference). This check came from a guess that the class was still
+    -- loading or being destroyed: such a class is not read (nil, as for a name it lacks; a later
+    -- pass may read it), the skip logged once per class until the next map load. Both dumps
+    -- contradict that guess (LoadCompleted, no BeginDestroyed or FinishDestroyed); it stays, cheap.
+    -- The explanation now: a stale entry in UE4SS's property cache left by an earlier class at the
+    -- same address (meshComponents; book ch 17), supported by both dumps, not proved; TRACE.byName
+    -- logs, before the read below, each read that fits it. A class key in a dump is no proof of a
+    -- read by name: TRACE.classKey is also called by TRACE.outfitActor, meshComponents, isSkinActor
+    -- and isWardrobeActor. The alive check runs once per class per game-thread call.
     if not TRACE.once("classAlive", c, function(cl) return alive(cl, true) end) then
         TRACE.clsSkip = TRACE.clsSkip or {}
         if not TRACE.clsSkip[key] then
@@ -895,6 +894,7 @@ local function propOf(obj, name, ...)
         for i = 1, select("#", ...) do if ty == select(i, ...) then ok = true end end
         if not ok then return nil end
     end
+    pcall(TRACE.byName, key, name)            -- PROBLEMS D1: a line first if this read fits it
     local okv, v = pcall(function() return obj[name] end)
     if okv then return v end
     return nil
@@ -2045,18 +2045,18 @@ local NAMED = { "Body", "Face", "Hair", "Eyebrows", "Eyelashes", "Beard", "Musta
 -- trail: it points to a read like that only through the shape of its dump (the fault in the
 -- game's FName-to-text function under UE4SS's GetFName, the property cache on the stack); two
 -- camp characters were done before it. UE4SS 1176 keeps a property cache (a hash map from
--- FPropertyCacheKey to FProperty*: the type names are in both dumps; what the key holds and
--- whether misses are stored are not known). A guess that fits both dumps: the key holds the class
--- address, an earlier class at the same address left a stale entry for that name, and the cache
--- handed back a freed property (book ch 2 and 17). Calling K2_GetComponentsByClass still
--- makes UE4SS look up a property of that name first (a miss), then the native function; what it
--- avoids is a hit on a Blueprint-defined property, which is where the 14:52 crash faulted (the
--- Body step only listed the class's properties, which have no Body; the read of Face crashed).
+-- FPropertyCacheKey to FProperty*: the type names are in both dumps; whether misses are stored is
+-- not known). In the 14:52 and 2 Nov dumps register r8 very likely points at one entry (fix3 E):
+-- the key a class's address and a name index, the value the pointer the fault read through, whose
+-- memory no longer held a property (very likely freed and reused), while the class was loaded and
+-- not being destroyed (its object flags). So very likely an earlier class at the same address left
+-- a stale entry for that name (book ch 2 and 17): supported by both dumps, not proved (TRACE.byName
+-- logs each read that fits it). K2_GetComponentsByClass still makes UE4SS look up a property of
+-- that name first (a miss), then the native function; it avoids a hit on a Blueprint-defined property,
+-- where the 14:52 crash faulted (the Body step listed the class's properties, no Body; Face crashed).
 -- That this is enough is a guess. No archived camp visit since the change has crashed (book
--- ch 17 counts them), but on 2 Nov 23:05 a session running it crashed with the same fault: a
--- lookup by name faulting under the property cache. Its logs are gone, so where it was (camp,
--- battle or elsewhere) and which read faulted are not known; sessions after 4 Nov, such as those
--- of 17 Nov, are not archived.
+-- ch 17 counts them). On 2 Nov 23:05 a session running it crashed with the same fault; Xmm0 held
+-- "Body": very likely the trace re-check's read of Body by property (an inference; that read is gone).
 -- Outfit actors (the game's skin and face Blueprints) are still read by property here: their
 -- Body, Face, ... point at the pawn's components (the swap policy renders the outfit through the
 -- pawn), which their own component list doesn't hold. They are not the only reads by name:
@@ -3014,7 +3014,7 @@ local function dump(quiet)
         if not f then log("cannot write %s", FILES.DUMP) return end
         -- dated: report.txt bundles the latest dump whatever its age (book ch 19: five reports,
         -- 17 to 23 Oct, carried the dump of 17 Oct 17:15)
-        f:write("E33Wardrobe ", VERSION, " dump ", os.date("%Y-%m-%d %H:%M:%S"),
+        f:write("E33Wardrobe ", VERSION, " (", REC.build or "build unknown", ") dump ", os.date("%Y-%m-%d %H:%M:%S"),
             " (session started ", tostring(REC.started or "?"), ")\n")
         local ok, err = pcall(function()
             local listedFns = false
@@ -3923,7 +3923,7 @@ do
             local names = {}
             for k in pairs(used) do names[#names + 1] = k end
             table.sort(names)
-            log("Fix look: the game re-dressed %d of %d character(s)%s%s%s", n, tried,
+            log("Fix look: asked the game to re-dress %d of %d character(s)%s; the game may re-dress only the one it shows%s%s", n, tried,
                 #names > 0 and (" (" .. table.concat(names, ", ") .. ")") or "",
                 noName > 0 and string.format("; %d without a known character name", noName) or "",
                 inScene > 0 and string.format("; %d cutscene character(s) left alone", inScene) or "")
@@ -3974,7 +3974,7 @@ report = function(quiet)
         f:write("\n==================== ", title, "\n", redact(text or "(missing)\n"))
     end
     local ok, err = pcall(function()
-        f:write("E33Wardrobe ", VERSION, " report ", os.date("%Y-%m-%d %H:%M:%S"), "\n")
+        f:write("E33Wardrobe ", VERSION, " (", REC.build or "build unknown", ") report ", os.date("%Y-%m-%d %H:%M:%S"), "\n")
         section("settings.txt", readAll(FILES.SETTINGS))
         section("selection.txt (pick order: the last line wins where variants overlap)", readAll(FILES.SEL) or "(nothing selected)\n")
         section("live_log.txt (this session)", readAll(FILES.LIVE))
@@ -5200,6 +5200,89 @@ if HAS_GT_LOOP then pcall(LoopAsync, 1000, function()
     return false
 end) end
 
+-- PROBLEMS D1 (fix3; fix3_E_review_r1 S1): in both crash dumps, what is very likely an entry of
+-- UE4SS's property cache handed back memory that was no longer a property (very likely freed), for
+-- a class that was loaded and not being destroyed. The explanation: an earlier class at the same
+-- address left the cache entry for that name. Supported by both dumps, not proved. propOf calls
+-- this right before each read by name: when the name was read at this class address earlier this
+-- session on a class with another name, one live line first (live flushes it, so it outlasts a
+-- crash in the read). A crash right after such a line, same address and name, would strongly
+-- support the explanation; a crash of this kind with none would rule it out for the mod's own
+-- reads, but not for other mods' lookups, a class reloaded under its own name, pairs past readMax,
+-- lines past riskyMax, or a restart of the Lua mods (it empties readAt, not UE4SS's cache). The
+-- address in hex (as in a dump's registers) and decimal (as in the class keys in its memory).
+-- Logging only: nothing is skipped. Plain Lua on the class key propOf has already made: no engine
+-- call. bHidden is left out: the mod reads it on actors only, so every entry the mod makes for it
+-- is AActor's own, live property. Every other read of a name a Blueprint class may declare goes
+-- through propOf (cleanCine's write follows its read). Not recorded: direct reads of native names
+-- (comp.SkinnedAsset, m.Parent, tmpl.OverrideMaterials, ...: every class resolves them to the same
+-- live property) and UFunction calls by name. A class whose properties propOf can't list is read
+-- anyway, and the name recorded even if the class lacks it: a needless line is possible, never a
+-- missed one. At most readMax (address, name) pairs are kept and riskyMax lines written; each
+-- says so once.
+TRACE.readAt, TRACE.readN, TRACE.readMax, TRACE.riskyN, TRACE.riskyMax = {}, 0, 8192, 0, 200
+TRACE.byName = function(key, name)
+    local addr, cname = tostring(key):match("^(%d+)|(.+)$")
+    if not addr or cname == "nil" or name == "bHidden" then return end
+    local at = TRACE.readAt[addr]
+    local was = at and at[name]
+    if was == cname then return end
+    if was == nil then
+        if TRACE.readN >= TRACE.readMax then
+            if TRACE.readN == TRACE.readMax then
+                TRACE.readN = TRACE.readN + 1
+                live("risky-read check: %d (address, name) pairs kept; later ones are not kept this session",
+                    TRACE.readMax)
+            end
+            return
+        end
+        if not at then at = {} TRACE.readAt[addr] = at end
+        at[name], TRACE.readN = cname, TRACE.readN + 1
+        return
+    end
+    at[name], TRACE.riskyN = cname, TRACE.riskyN + 1          -- one line per change of class
+    if TRACE.riskyN <= TRACE.riskyMax then
+        local n = math.tointeger(tonumber(addr))
+        live("risky read: %s on %s at %s (%s); %s was read there on %s", name, cname,
+            n and string.format("0x%x", n) or "?", addr, name, was)
+    elseif TRACE.riskyN == TRACE.riskyMax + 1 then
+        live("no more risky-read lines this session (%d written)", TRACE.riskyMax)
+    end
+end
+
+-- The build: VERSION stays the same between releases, so the ready line, report.txt and dump.txt
+-- also say "build <id>": FNV-1a 64 over main.lua and menu.lua as they are on disk (each: its name,
+-- NUL, its length, NUL, its bytes with CRLF read as LF; a missing menu.lua as its name, NUL,
+-- "missing", NUL), the first 12 hex digits. Not variants.lua or config.lua. tools/e33common.py
+-- lua_build_id is the same in Python; scripts/build_id.py prints it for a folder, zip or commit.
+-- About 6 ms (lupa, 1.4.0's files). Any failure: "build unknown", and the mod goes on as before.
+REC.build = "build unknown"
+pcall(function()
+    local h, P, byte = 0xcbf29ce484222325, 0x100000001b3, string.byte     -- 64-bit, wrapping
+    for _, name in ipairs({ "main.lua", "menu.lua" }) do
+        local f = io.open(scriptDir .. name, "rb")
+        local s = f and f:read("a")
+        if f then f:close() end
+        if s then
+            s = s:gsub("\r\n", "\n")
+            s = name .. "\0" .. #s .. "\0" .. s
+        elseif name == "main.lua" then
+            return
+        else
+            s = name .. "\0missing\0"
+        end
+        local i, n = 1, #s
+        while i + 7 <= n do                     -- 8 bytes per call: 3x faster than one at a time
+            local a, b, c, d, e, g, k, l = byte(s, i, i + 7)
+            h = (h ~ a) * P; h = (h ~ b) * P; h = (h ~ c) * P; h = (h ~ d) * P
+            h = (h ~ e) * P; h = (h ~ g) * P; h = (h ~ k) * P; h = (h ~ l) * P
+            i = i + 8
+        end
+        for j = i, n do h = (h ~ byte(s, j)) * P end
+    end
+    REC.build = "build " .. string.format("%016x", h):sub(1, 12)
+end)
+
 -- A report right away: after a freeze, starting the game once leaves report.txt with the frozen
 -- session (live_log_previous.txt) in it. Files only; nothing in the world is touched.
 if liveF then pcall(report, true) end          -- with the previous session: after a freeze, starting is enough
@@ -5305,7 +5388,7 @@ local function startOnGameThread()
         return
     end
     live("game-thread work runs in one game-thread loop every %d ms (LoopInGameThreadWithDelay)", TICK_MS)
-    log("%s ready (%d policy hook(s)) - press %s for the menu. %s", VERSION, policyHooks,
+    log("%s ready (%d policy hook(s), %s) - press %s for the menu. %s", VERSION, policyHooks, REC.build,
         (KEYS.menu and KEYS.menu[1]) or "?", describe(currentSlot))
     pcall(B.inventory)
     pcall(B.mode)

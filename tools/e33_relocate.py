@@ -201,7 +201,7 @@ class ConsoleTee:
         try:
             if os.path.isfile(path) and os.path.getsize(path) > self.MAX:
                 os.replace(path, path[:-4] + '_old.txt')
-            self.f = open(path, 'a', encoding='utf-8')
+            self.f = open(path, 'a', encoding='utf-8', errors='backslashreplace')    # odd names (C41)
         except OSError:
             return
         self.f.write(f'\n===== run {time.strftime("%Y-%m-%d %H:%M:%S")}: e33_relocate.py {e33common.VERSION} '
@@ -254,7 +254,7 @@ class RunLog:
     def start(self, path):
         self.close()
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        self.f = open(path, 'w', encoding='utf-8')
+        self.f = open(path, 'w', encoding='utf-8', errors='backslashreplace')
         self.f.write(''.join(self.header))
 
     def close(self):
@@ -1093,7 +1093,7 @@ def relocate_variant(retoc, game_links, mod_root, rel, work, out_dir, variant_id
 
 def lua_quote(s):
     out = s.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
-    return '"' + re.sub(r'[\x00-\x1f\x7f]', lambda m: f'\\{ord(m.group(0)):03d}', out) + '"'
+    return '"' + re.sub(r'[\x00-\x1f\x7f\ud800-\udfff]', lambda m: (r'\%03d', r'\u{%X}')[m[0] > '\x7f'] % ord(m[0]), out) + '"'
 
 
 def write_variants_lua(path, mods):

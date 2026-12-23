@@ -22,6 +22,7 @@ Written by `scripts/gen_index.py` from the code. Do not edit by hand: run `pytho
 | `README.md` | E33 Wardrobe: Install all your outfit mods for Clair Obscur: Expedition 33 at once and switch between them |
 | `THIRD_PARTY_NOTICES.md` | Third-party notices |
 | `pytest.ini` | Lets plain `pytest` run the suites: it collects tests/run_suites.py only (each suite is a script) |
+| `requirements-build.txt` | Exact versions of every package the Windows build installs (Python 3.12 on windows-latest). .github/workflows/build-app.yml installs from this … |
 | `requirements-dev.txt` | For running the tests (python tests/run_suites.py, or pytest) and the app from the repository |
 
 ### .github
@@ -92,6 +93,7 @@ Written by `scripts/gen_index.py` from the code. Do not edit by hand: run `pytho
 | File | What it is |
 |---|---|
 | `scripts/analyze_dump.py` | Read a minidump of a frozen or crashed game: where the game thread is, the access violation on its stack if there is one, and the UE4SS / Lua … |
+| `scripts/build_id.py` | Print the build ids of E33 Wardrobe's code, to match a log, a report or the app to its sources |
 | `scripts/build_release.py` | Build the two release archives into dist/ |
 | `scripts/collect_crash.py` | Collect a game crash in one folder: the newest crash dump, the logs, and a first reading of it |
 | `scripts/dump_threads.py` | Every thread of a freeze dump: where it is, its system call, the first modules on its stack, and which add-ons (UE4SS, ReShade/relimiter, frame … |
@@ -283,6 +285,7 @@ Where the in-game mod is entered from the game (UE4SS registrations).
 | Variable | Used in |
 |---|---|
 | `E33_APPDATA` | `app/backend/paths.py`, `tests/test_app_backend.py`, `tests/test_app_ui.py` |
+| `E33_ARCHIVED_LOGS` | `tests/test_app_monitor.py` |
 | `E33_CHROME` | `tests/test_app_ui.py` |
 | `E33_CONFIG` | `app/backend/paths.py`, `tests/test_app_backend.py`, `tests/test_relocate_e2e.py`, `tools/e33_relocate.py` |
 | `E33_E2E_BASE` | `tests/run_suites.py`, `tests/test_app_backend.py`, `tests/test_app_ui.py` |
@@ -334,6 +337,7 @@ Where the in-game mod is entered from the game (UE4SS registrations).
 | live | `^WATCHDOG: the game thread has not run for (?P<s>\d+) s; mod state: (?P<state>.+?)(?: \(since (?P<since>[\d:]+)\))?$` | handled by _watchdog |
 | live | `^WATCHDOG: last mod step: (?P<step>.+)$` | handled by _watchdog_step |
 | live | `^WATCHDOG: the game thread ran again after (?P<s>\d+) s$` | handled by _watchdog_resumed |
+| live | `^hitch: (?:a frame took (?P<frame>\d+) ms \(mod work in the tick before: (?P<before>\d+) ms(?:.*?BeginPlay hook meanwhile: (?P<bp>\d+))?\|the mod's own work took (?P<own>\d+))` | handled by _hitch |
 | live | `^Auto Wear: (?P<slot>.+) doesn't fit what (?P<char>.+?) wears; worn in place of it` | handled by _autowear |
 | live | `^change \S+ \[(?P<char>[^\]]*)\]\.\S+: mat\d+ texture (?P<param>.+?): empty \(the mod's material points at a texture it doesn't have\) -> (?P<tex>\S+)(?: \((?P<src>[^)]*)\))?` | Filled in a missing texture for {char} |
 | live | `^change \S+ \[(?P<char>[^\]]*)\]\.\S+: mat(?P<idx>\d+) empty \(the mod's mesh has no material for slot (?P<slot>[^)]*)\) and nothing to fill it with` | An outfit part shows grey: the mod's mesh has no material for slot {slot} |
@@ -384,6 +388,7 @@ These raise no problem, but the Game log is built from them: the session start, 
 | matches `lua_pcall returned\|LUA_ERR\|luaL_loadfile\|\[Lua::\|stack traceback` | `_ue_line` |
 | starts with `menu closed` | `_mod_msg` |
 | matches `^(\S+) ready \(` | `_mod_msg` |
+| matches `^\S+ ready \(.*, build ([0-9a-f]{12}\|unknown)\)` | `_mod_msg` |
 | matches `^pass \((?P<reasons>.*)\): (?P<n>\d+) change\(s\)` | `_pass_line` |
 | matches `^(?:Auto )?Wear (on\|off): (.+)$` | `_pass_line` |
 | matches `^(.+?) = (.+)$` | `_pass_line` |

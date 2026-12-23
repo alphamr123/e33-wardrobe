@@ -339,6 +339,8 @@ RULES = [
     Rule('live', 'WATCHDOG: last mod step', r'^WATCHDOG: last mod step: (?P<step>.+)$', special='_watchdog_step'),
     Rule('live', 'WATCHDOG: the game thread ran again', r'^WATCHDOG: the game thread ran again after (?P<s>\d+) s$',
          special='_watchdog_resumed'),
+    Rule('live', 'hitch: ', r'^hitch: (?:a frame took (?P<frame>\d+) ms \(mod work in the tick before: (?P<before>\d+)'
+         r" ms(?:.*?BeginPlay hook meanwhile: (?P<bp>\d+))?|the mod's own work took (?P<own>\d+))", special='_hitch'),
     Rule('live', 'Auto Wear: ', r"^Auto Wear: (?P<slot>.+) doesn't fit what (?P<char>.+?) wears; worn in place of it",
          special='_autowear'),
     Rule('live', 'empty (the mod', r'^change \S+ \[(?P<char>[^\]]*)\]\.\S+: mat\d+ texture (?P<param>.+?): empty '
@@ -394,6 +396,7 @@ _LIVE_TS = re.compile(r'^(\d\d):(\d\d):(\d\d) #\d+ ?(.*)$')
 _UE_TS = re.compile(r'^\[(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)(?:\.(\d+))?\] ?(.*)$')
 _SESSION = re.compile(r'^session start (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)')
 _READY = re.compile(r'^(\S+) ready \(')
+_READY_BUILD = re.compile(r'^\S+ ready \(.*, build ([0-9a-f]{12}|unknown)\)')   # D18: builds since 1.4.0
 _PASS = re.compile(r'^pass \((?P<reasons>.*)\): (?P<n>\d+) change\(s\)')
 _RECHECK = re.compile(r'^re-check after spawn: (?P<n>\d+) change\(s\)')
 _ON_SCREEN = re.compile(r'^on screen: (?P<slot>.+?) = (?P<variant>.+): (?P<shown>\d+)/(?P<total>\d+) asset\(s\)(?P<rest>.*)$')
@@ -447,7 +450,7 @@ class Monitor:
         self._pass_keys = []
         self._last_step, self._work_mono, self._work_desc, self._quiet = '', None, '', False
         self._last_map = ''
-        self._menu_version = self._ue4ss_version = None
+        self._menu_version = self._menu_build = self._ue4ss_version = None
         self._ue = self._new_ue(None)
         self._pending_lua = None
         self._lp_date = self._lp_tod = self._lp_dt = None
@@ -489,8 +492,8 @@ class Monitor:
 
     def snapshot(self):
         with self._lock:
-            probs = sorted(self.problems.values(),
-                           key=lambda p: (3 if p['key'] == 'previous-session' else LEVEL_ORDER.get(p['level'], 3), p['_n']))
+            probs = sorted(map(self._view, self.problems.values()),
+                           key=self._rank)
             return {
                 'watching': bool(self._thread and self._thread.is_alive()),
                 'game_running': bool(self.game_running),
@@ -509,6 +512,8 @@ class Monitor:
         with self._lock:
             s = self.snapshot()
             menu_v, ue_v = self._menu_version, self._ue4ss_version
+            if menu_v and self._menu_build:
+                menu_v += f', build {self._menu_build}'
         head = [f"Game running: {'yes' if s['game_running'] else 'no'}"]
         if s['since']:
             head.append(f"session since {s['since']}")
@@ -697,7 +702,7 @@ class Monitor:
     # ------------------------------------------------------------------ sessions
 
     def _new_session(self, dt, origin):
-        prev = [p for p in self.problems.values() if p['key'] != 'previous-session']
+        prev = self._session_items()
         self.problems = {}
         if prev:
             self._cur_line, cur = None, self._cur_line      # the line that started the new session isn't one of them
@@ -820,6 +825,8 @@ class Monitor:
             self.menu_active = True
             self._ue['ready'] = True
             self._menu_version = m.group(1)
+            b = _READY_BUILD.match(text)
+            self._menu_build = b.group(1) if b else None
         if not self._apply(_BY_SOURCE['mod'], text, src, dt, mod=True):
             self._apply(_BY_SOURCE['any'], text, src, dt, mod=True)
 
@@ -1178,23 +1185,130 @@ class Monitor:
         self._put('menu-not-started', 'warn', "The in-game menu didn't start",
                   'UE4SS loaded its mods, but E33Wardrobe was not among them.', hint, at)
 
+    # ------------------------------------------------------------------ how the page shows stalls and long frames
+
+    def _log_ended(self):
+        """The log has ended: analyse() was told so, or the process check answered that the game isn't running
+        (not before its first answer) and live_log.txt has been quiet for 20 s: during a stall the watchdog writes
+        every 15 s, so a game the check doesn't know (another exe name) isn't called ended mid-stall. Before any
+        growth was seen (the first look), the file's own time tells how long it has been quiet."""
+        if getattr(self, '_ended', False):
+            return True
+        lv = self._live
+        quiet = lv is None or (time.monotonic() - lv.grew > 20 if lv.grew is not None
+                               else time.time() - lv.mtime / 1e9 > 20)
+        return self._proc_t is not None and not self._proc_v and quiet
+
+    def _ran_after(self):
+        """A line other than the watchdog's own (its WATCHDOG lines and their step lines) came after the last
+        "has not run" line: the game thread ran again. 1.3.0 wrote no "ran again"; its loop's hitch, stats and
+        pass lines tell it (book ch 19). Read from the tab's tail, newest first."""
+        for ln in reversed(self.tail):
+            m = re.match(r'\d\d:\d\d:\d\d (.*)$', ln)
+            s = m.group(1).lstrip() if m else ''
+            if s.startswith('WATCHDOG: the game thread has not run'):
+                return False
+            if not s.startswith(('WATCHDOG: last mod step', 'step ')):
+                return True
+        return False
+
+    def _view(self, p, ended=None):
+        """p as the page shows it. A stall that nothing from the game came after, in a log that has ended (the
+        game was closed, ended or crashed during it), is the stall the session ended in (book ch 19): a freeze,
+        or, idle and under 30 s, perhaps a loading screen the player closed. Until the log ends it stays a stall
+        still going."""
+        if p['key'] != getattr(self, '_wd_key', None) or p['_v'].get('resumed') \
+                or not (self._log_ended() if ended is None else ended) or self._ran_after():
+            return p
+        mx, idle = p['_v']['max'], p['key'] == 'watchdog-idle'
+        if idle and mx < 30:                            # _watchdog's "longer than most loading screens"
+            return dict(p, level='warn',
+                        title=f'The game stopped responding for {mx} s or more, then the session ended',
+                        detail='The menu was idle, so the stop came from the game itself. If you closed the game '
+                               'during a loading screen, that is all it was. Otherwise it froze: it was ended in Task '
+                               'Manager or crashed.',
+                        hint='If the game froze: start it once, then send report.txt and say what you did just before.')
+        end = ' The game did not run again before its log ended: it was closed, ended in Task Manager or crashed.'
+        return dict(p, level='error',
+                    title=f'The game froze: {mx} s or more without a response, then the session ended',
+                    detail=('The menu was idle, so the freeze came from the game itself.' if idle else p['detail'])
+                    + end,
+                    hint='Start the game once: that writes report.txt with this session in it. Send report.txt '
+                         'and say what you did just before.')
+
+    @staticmethod
+    def _rank(p):
+        """The page's order: errors, warnings, info, then long frames, then the previous session."""
+        if p['key'] == 'previous-session':
+            return 3, p['_n']
+        return (2.5 if p['key'].startswith('hitch-') else LEVEL_ORDER.get(p['level'], 3)), p['_n']
+
+    def _session_items(self):
+        """The session's items for the summary at the next game start. That start shows the session ended, so
+        a stall still open is the freeze it ended in. Long frames are left out: nothing to act on."""
+        return [self._view(p, True) for p in self.problems.values()
+                if p['key'] != 'previous-session' and not p['key'].startswith('hitch-')]
+
+    def _hitch(self, m, text, src, dt):
+        """A long frame: one item per kind, so a session's dozens of hitch lines are three items at most.
+        hitch-game: 0 ms of mod work in the tick before; hitch-mod: some; hitch-own: the mod's own work."""
+        own = m.group('own')
+        ms, before, bp = int(own or m.group('frame')), int(m.group('before') or 0), int(m.group('bp') or 0)
+        key = 'hitch-own' if own else 'hitch-mod' if before else 'hitch-game'
+        p = self._put(key, 'info', '', '', '', dt, v=_Vars(max=0, before=0, bp=0))
+        if p is None:
+            return True
+        v, n = p['_v'], p['count']
+        v['max'], v['before'], v['bp'] = max(v['max'], ms), max(v['before'], before), max(v['bp'], bp)
+        longest = f"{v['max']} ms" if v['max'] < 1000 else f"{v['max'] / 1000:.1f} s"
+        many = f'{n} long frames (longest {longest})' if n > 1 else f'A long frame ({longest})'
+        hook = ('' if not v['bp'] else f" The mod's hook for new characters ran {v['bp']} ms during it." if n == 1
+                else f" The mod's hook for new characters ran during some of them, {v['bp']} ms at most.")
+        if key == 'hitch-game':
+            p['title'] = f"{many} with no mod work before {'them' if n > 1 else 'it'}"
+            p['detail'] = (f"There was 0 ms of mod work in the tick before {'each one' if n > 1 else 'it'}. "
+                           'Loading screens, map changes and battles starting do this.' + hook)
+            p['hint'] = 'Nothing to do.'
+            return True
+        p['hint'] = 'Nothing to do unless the game stutters often. Then send report.txt.'
+        if key == 'hitch-mod':
+            p['title'] = f'{many} right after mod work'
+            p['detail'] = (f"The mod worked {'up to ' if n > 1 else ''}{v['before']} ms in the tick before; "
+                           'the long frame came after that work.' + hook)
+        else:
+            p['title'] = f"The mod's own work made {many[0].lower() + many[1:]}"
+            p['detail'] = ("The mod's own work took 150 ms or more in one frame: a short stutter while it dresses "
+                           'characters or looks for new ones.')
+        return True
+
 
 def _ue_dt(m):
     return _dt.datetime(int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5)),
                         int(m.group(6)), int((m.group(7) or '0')[:6].ljust(6, '0')))
 
 
-def analyse(live=None, ue=None, tail_lines=FILE_TAIL_LINES, menu_dir=None):
+def analyse(live=None, ue=None, tail_lines=FILE_TAIL_LINES, menu_dir=None, ended=None):
     """One read of logs of a game that has ended: `live` (live_log.txt or live_log_previous.txt)
     and/or `ue` (UE4SS.log), through the same rules as the live monitor. Missing files are
     skipped. Returns the Monitor shape (watching and game_running false) plus 'ue_tail' (UE4SS.log
     lines), 'lines' (lines read), 'menu_version' and 'ue4ss_version'. Lines are cut at 1000
-    characters, as in the live tail. menu_dir: for the hints when the menu didn't start."""
+    characters, as in the live tail. menu_dir: for the hints when the menu didn't start. ended: the game
+    has ended, so a stall still open at the end is the freeze the session ended in (default: true unless
+    `live` is live_log.txt and the game runs)."""
     files = {'live_file': live if live and os.path.isfile(live) else None,
              'ue_file': ue if ue and os.path.isfile(ue) else None, 'menu_dir': menu_dir}
     m = Monitor(lambda: files, process_check=None, crash_dir=None, tail_lines=tail_lines, first_look=MAX_READ)
+    m._ended = ended if ended is not None else not (
+        files['live_file'] and os.path.basename(live).lower() == LIVE_LOG.lower() and _game_running())
     m.poll_once()
     snap = m.snapshot()
     snap.update(watching=False, game_running=False, ue_tail=list(m.ue_tail), lines=m._n_lines,
                 menu_version=m._menu_version, ue4ss_version=m._ue4ss_version)
     return snap
+
+
+def _game_running():
+    """For analyse(): whether the game runs now. True when it can't be told (not Windows): not ended."""
+    if not (e33common and sys.platform == 'win32'):
+        return True
+    return bool(e33common.game_running())

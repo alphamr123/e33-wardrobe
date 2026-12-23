@@ -1,0 +1,42 @@
+# Exact versions of every package the Windows build installs (Python 3.12 on windows-latest).
+# .github/workflows/build-app.yml installs from this file, dependencies included, so a new upload to
+# PyPI can't change what gets installed (proxy_tools, an sdist, is built with the newest setuptools).
+# What the app or the tests run on has the version the tests passed with on the dev PC (Python 3.11
+# there; CI installs the 3.12 wheels of the same versions); the build-only tools have the newest on
+# PyPI on 23 Dec 2026. To update one: change it here, run the workflow by hand (Actions > Build app >
+# Run workflow), keep it only if the tests and the build pass. For your own PC: requirements-dev.txt.
+pip==26.3.1
+
+# the app window (pywebview, Edge WebView2 through pythonnet)
+pywebview==6.2.1
+pythonnet==3.2.1
+clr_loader==0.3.1
+cffi==2.1.1
+pycparser==3.12
+proxy_tools==0.1.0
+bottle==0.13.4
+typing_extensions==4.16.0
+
+# 7z archives in the app
+py7zr==1.1.4
+texttable==1.7.2
+pycryptodomex==3.24.2
+brotli==1.2.1
+psutil==7.2.2
+backports.zstd==1.8.0
+pyppmd==1.3.1
+pybcj==1.0.8
+multivolumefile==0.2.3
+inflate64==1.0.4
+
+# the Lua test suites
+lupa==2.8
+
+# the exe (build-only, the newest on PyPI: PyInstaller has never run on the dev PC)
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+altgraph==0.17.5
+pefile==2024.8.26
+pywin32-ctypes==0.2.3
+packaging==26.4
+setuptools==84.2.1

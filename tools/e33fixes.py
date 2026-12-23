@@ -90,7 +90,7 @@ def save(lua_dir, data):
         os.makedirs(lua_dir, exist_ok=True)
         data['mods'] = {k: v for k, v in (data.get('mods') or {}).items() if v}
         tmp = _tmp(fixes_path(lua_dir))
-        with open(tmp, 'w', encoding='utf-8') as f:
+        with open(tmp, 'w', encoding='utf-8', errors='backslashreplace') as f:     # a lone surrogate: \ud800
             json.dump(data, f, indent=1, ensure_ascii=False)
         os.replace(tmp, fixes_path(lua_dir))
 

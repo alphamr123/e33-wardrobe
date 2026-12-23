@@ -172,14 +172,14 @@ check('POST with token accepted', req('/api/rescan', token='tok', body=b'{}') ==
 srv_holder['srv'].shutdown()
 
 # --- second audit round -------------------------------------------------------------
-# priority folders: lower number wins ties; the conflict message names the winner
+# priority folders: on a tie the Mixer guesses the lower number wins; the message says it is a guess (D7)
 M.mod_state('Broken {Mod')['enabled'] = False
 M.mod_state('Some Hair Mod').update(enabled=True, choices={'c2': 'Colors/Red_P'}, priority=10)
 resolve(lune_dress='nonlace', sciel_dress='nonlace')
 v = M.view()
 hm = next(m for m in v['mods'] if m['name'] == 'Some Hair Mod')
-msg = next((m['text'] for m in hm['messages'] if 'wins' in m['text']), '')
-check('conflict message says which mod wins in game', 'Some Hair Mod' in msg.split('wins')[0].split('In game')[-1], msg)
+msg = next((m['text'] for m in hm['messages'] if 'several paks' in m['text']), '')
+check('conflict message on a tie: names the guess and says so', 'guess is "Some Hair Mod (' in msg and 'wins' not in msg, msg)
 r = M.apply()
 check('priority folders on disk', os.path.isdir(os.path.join(paks, '~mods', '_E33Mixer', '10 Some Hair Mod')), os.listdir(os.path.join(paks, '~mods', '_E33Mixer')))
 
@@ -364,6 +364,34 @@ check('  three paks with one package: one warning per pak, naming all three',
 w = c21_warnings('Bare_P.utoc', 'Bare2_P.utoc')
 check('  (C21 review) a package no pak names is shown by its package ID in decimal, as retoc list shows it',
       all(len(t) == 1 and 'package ID 72623859790382856' in t[0] for t in w.values()), w)
+
+# D7: the warning claims a winner only when pak priority decides (retoc and Unreal's source agree). At equal
+# priority the game's rule is unmeasured (book Ch 5: retoc takes the name that sorts later, a reading of Unreal's
+# source the other way), so there it gives the Mixer's guess as a guess. Which mod winner() picks is unchanged.
+try:
+    d7 = (e33_mixer.winner_note([('A', '~mods/a_mod.utoc'), ('B', '~mods/b_mod_p.utoc')], 'B'),
+          e33_mixer.winner_note([('A', '~mods/_E33Mixer/10 A/a_P.utoc'), ('B', '~mods/_E33Mixer/50 B/b_P.utoc')], 'A'),
+          e33_mixer.winner_note([('A', '~mods/a_2_P.utoc'), ('B', '~mods/b_P.utoc'), ('C', '~mods/c_P.utoc')], 'A'),
+          e33_mixer.winner_note([('A', '~mods/a_2_P.utoc'), ('B', '~mods/b_2_P.utoc'), ('C', '~mods/c_P.utoc')], 'A'),
+          e33_mixer.winner_note([('X (x1_2_P.utoc)', '~mods/x1_2_P.utoc'), ('X (x2_2_P.utoc)', '~mods/x2_2_P.utoc'),
+                                 ('Y (y_P.utoc)', '~mods/y_P.utoc')], 'X (x1_2_P.utoc)'))
+except Exception as e:
+    d7 = repr(e)
+SURE = 'In game "{}" wins: its pak name gives it a higher priority, which the Mixer\'s priority number doesn\'t change.'
+TIE = ('Their paks have the same priority, so the game\'s rule for a tie decides, and it hasn\'t been measured. The '
+       'Mixer\'s guess is "{}"; check in game.')
+# review S1: when only some of the listed paks share the top priority, the sentence names those (the rest lose)
+PART = ('{} have the same, highest priority, so the game\'s rule for a tie decides between them, and it hasn\'t been '
+        'measured. The Mixer\'s guess is "{}"; check in game.')
+check('D7: a higher pak priority is stated as fact (and the priority number can\'t change it); a tie is a guess',
+      d7 == (SURE.format('B'), TIE.format('A'), SURE.format('A'), PART.format('"A" and "B"', 'A'),
+             PART.format('"X (x1_2_P.utoc)" and "X (x2_2_P.utoc)"', 'X (x1_2_P.utoc)')), d7)
+check('  which mod winner() picks is unchanged (on a tie the smaller path, so the lower priority number)',
+      e33_mixer.winner([('B', '~mods/_E33Mixer/50 B/b_P.utoc'), ('A', '~mods/_E33Mixer/10 A/a_P.utoc')]) == 'A')
+check('  the priority box in the page says so too: it can matter only on a tie, and the lower number is a guess',
+      'the lower number wins.' not in e33_mixer.PAGE
+      and 'this can matter only if their paks tie; the Mixer then guesses the lower number wins (not measured in game).'
+      in e33_mixer.PAGE)
 
 # a symlink planted inside _E33Mixer is not followed: files outside are never deleted
 outside = os.path.join(tmp, 'outside'); os.makedirs(outside)

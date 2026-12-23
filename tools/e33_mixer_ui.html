@@ -158,7 +158,7 @@ function render(){
   <span class="pill">${m.auto?'Auto layout (no rules file)':'Rules: '+esc(m.rules_name)}</span></div>
   <div class="bar" style="margin-top:8px"><label class="help" for="prio">Priority</label>
    <input type="number" id="prio" min="0" max="99" value="${m.priority}" style="width:4.5em">
-   <span class="help">When two mods change the same thing, the lower number wins.</span></div>`;
+   <span class="help">When two mods change the same thing, this can matter only if their paks tie; the Mixer then guesses the lower number wins (not measured in game).</span></div>`;
  h+=previewCard(m);
  if(m.notes)h+=`<p class="notes">${esc(m.notes)}</p>`;
  if(!m.enabled)h+=`<div class="msg info">This mod is switched off. Turn it on in the list to install it.</div>`;

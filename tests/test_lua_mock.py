@@ -242,6 +242,214 @@ def av_check(check, runtimes):
           f'{n} at: {sites}')
 
 
+def boot(scripts, before=''):
+    """main.lua of the folder scripts in a fresh runtime with the mock (before: Lua run first)."""
+    L = lua54.LuaRuntime(unpack_returned_tuples=True)
+    L.execute(MOCK)
+    L.execute(SCENARIO)
+    if before:
+        L.execute(before)
+    chunk = L.eval('function(src, name) local f, e = load(src, name); if not f then error(e) end; return f end')
+    chunk(open(os.path.join(scripts, 'main.lua'), encoding='utf-8', newline='').read(),
+          '@' + os.path.join(scripts, 'main.lua'))()
+    return L, L.globals()
+
+
+def build_checks(check, G, scripts, tmp):
+    """D18: main.lua names its build ("build <12 hex digits>": its own Lua files) in the ready line,
+    report.txt and dump.txt, the same id e33common.lua_build_id gives for the folder."""
+    import re
+    sys.path.insert(0, os.path.join(HERE, '..', 'tools'))
+    import e33common
+    lbi = getattr(e33common, 'lua_build_id', lambda d: 'no lua_build_id')
+    want = lbi(scripts)
+    ready = [x[len('[E33Wardrobe] '):] for x in G.getlog().split('\n') if ' ready (' in x]
+    m = re.match(r'(\S+) ready \(\d+ policy hook\(s\), build ([0-9a-f]{12})\) - press ', ready[0] if ready else '')
+    check('D18: the ready line names the build: "<VERSION> ready (N policy hook(s), build <12 hex>)", the id '
+          'e33common.lua_build_id gives for these files', m is not None and m.group(2) == want
+          and re.fullmatch(r'[0-9a-f]{12}', want or '') is not None, (ready, want))
+    check('  monitor.py still reads the version from it (^(\S+) ready \()',
+          bool(ready) and re.match(r'^(\S+) ready \(', ready[0]).group(1) == e33common.VERSION, ready)
+    mod = os.path.dirname(scripts)
+    rep = open(os.path.join(mod, 'report.txt'), encoding='utf-8').readline()
+    check('  report.txt\'s first line: "E33Wardrobe <VERSION> (build <id>) report <date>"',
+          re.match(r'E33Wardrobe \S+ \(build ([0-9a-f]{12})\) report \d{4}-', rep) is not None and want in rep, rep)
+    G.KEYS['C+F9']()
+    dmp = open(os.path.join(mod, 'dump.txt'), encoding='utf-8').readline()
+    check('  dump.txt\'s first line: "E33Wardrobe <VERSION> (build <id>) dump <date> (session started ...)"',
+          re.match(r'E33Wardrobe \S+ \(build ([0-9a-f]{12})\) dump \d{4}-.* \(session started ', dmp) is not None
+          and want in dmp, dmp)
+    # the same files with CRLF line ends (a zip made on Windows, a hand copy): the same id
+    crlf = os.path.join(tmp, 'crlf', 'E33Wardrobe', 'Scripts')
+    os.makedirs(crlf)
+    for f in ('main.lua', 'menu.lua', 'variants.lua'):
+        data = open(os.path.join(scripts, f), 'rb').read().replace(b'\r\n', b'\n')
+        open(os.path.join(crlf, f), 'wb').write(data.replace(b'\n', b'\r\n'))
+    L2, G2 = boot(crlf)
+    got = re.search(r'ready \(\d+ policy hook\(s\), (build \S+)\)', G2.getlog())
+    check('  CRLF line ends give the same id, in Lua and in e33common',
+          got is not None and got.group(1) == f'build {want}' and lbi(crlf) == want,
+          (got and got.group(1), lbi(crlf), want))
+    # menu.lua missing: the menu can't start; the id still comes, and differs (a partial copy shows)
+    part = os.path.join(tmp, 'part', 'E33Wardrobe', 'Scripts')
+    os.makedirs(part)
+    for f in ('main.lua', 'variants.lua'):
+        shutil.copy(os.path.join(scripts, f), part)
+    L3, G3 = boot(part)
+    got = re.search(r'ready \(\d+ policy hook\(s\), (build \S+)\)', G3.getlog())
+    check('  without menu.lua: another id, the one e33common gives for that folder',
+          got is not None and got.group(1) == f'build {lbi(part)}' and got.group(1) != f'build {want}',
+          (got and got.group(1), lbi(part)))
+    # the id can't be made (main.lua can't be read back: io.open raises, or gives nil as for a locked
+    # file): "build unknown", and the mod starts as before
+    more = [L2, L3]
+    for how, does in (('raises', 'error("no access")'), ('gives nil', 'return nil, "no access"')):
+        try:
+            L4, G4 = boot(scripts, before='local o = io.open; io.open = function(p, m) '
+                          f'if tostring(p):match("main%.lua$") then {does} end return o(p, m) end')
+            log4, menu4 = G4.getlog(), G4.KEYS['DEL']
+            more.append(L4)
+        except Exception as e:
+            log4, menu4 = f'main.lua did not load: {e}', None
+        check(f'  main.lua can\'t be read back (io.open {how}): "build unknown", and the mod starts as before '
+              '(slots, ready line, menu)', 'policy hook(s), build unknown) - press ' in log4
+              and 'loaded 4 slot(s)' in log4 and 'menu not available' not in log4 and menu4 is not None, log4[-600:])
+    return more
+
+
+def risky_checks(check, L, tmp):
+    """fix3 A r3 (PROBLEMS D1; fix3_E_review_r1 S1): before a read by name of N on a class at address A,
+    when N was read at A earlier in the session on a class with another name, one live line, written
+    before the read: the condition the stale-cache explanation needs. Logging only. In a normal
+    session with an outfit picked; through the BeginPlay hook and meshComponents' read of Body."""
+    live = os.path.join(tmp, 'E33Wardrobe', 'live_log.txt')
+    text = lambda: open(live, encoding='utf-8').read()
+    risky = lambda: [x for x in text().splitlines() if 'risky read: ' in x]
+    cmd, t = L.globals().CMDS['wardrobe'], L.table_from
+    cmd(None, t(['1', '1']))                                      # an outfit picked, as when playing
+    n0, w0 = len(risky()), len(text())
+    L.globals().LIVEPATH = live
+    L.execute('''
+      local function pr(cls, name) return { GetClass = function() return { GetFName = function() return FName(cls) end } end,
+                                           GetFName = function() return FName(name) end } end
+      -- a skin actor whose class (at addr) lists the names in listed as object properties; probe:
+      -- when it reads Body, note whether the risky line was already in the live log
+      function SKINAT(cname, addr, listed, probe)
+        local c = new("BlueprintGeneratedClass", "/Game/Characters/Lune/Reuse/" .. cname .. "." .. cname)
+        c._addr = addr
+        c._super = { GetFName = function() return { ToString = function() return "BP_CharacterSkinBase_C" end } end,
+                     IsValid = function() return true end, GetSuperStruct = function() return nil end }
+        c._f.ForEachProperty = function(self, cb) for _, n in ipairs(listed) do cb(pr("ObjectProperty", n)) end end
+        local b = meshComp("Body", get("/Game/Characters/Lune/Chic/SK_Lune_Chic.SK_Lune_Chic"))
+        local a = new(cname, "/Game/Map.PersistentLevel." .. cname .. "_" .. addr, {}, {
+          K2_GetComponentsByClass = function() return TArray({ b }) end })
+        rawset(a, "_p", setmetatable({}, { __index = function(_, k)
+          for _, n in ipairs(listed) do
+            if k == n then
+              READS = (READS or 0) + 1
+              if probe and LINE_BEFORE == nil then
+                local f = io.open(LIVEPATH, "r"); local txt = f:read("a"); f:close()
+                LINE_BEFORE = txt:find(probe, 1, true) ~= nil
+              end
+              return b
+            end
+          end
+        end }))
+        a._class = c; a._skin = "BP_CharacterSkinBase_C"
+        BEGINPLAY({ get = function() return a end })
+        runDelayed(); tickGT(40)
+      end
+      READS = 0
+      SKINAT("BP_Reuse_Skin_One_C", 990101, { "Body" })
+      SKINAT("BP_Reuse_Skin_One_C", 990101, { "Body" })
+    ''')
+    got = risky()[n0:]
+    check('D1 log: Body read on a class at an address, then again on the same class: no risky line', got == []
+          and L.eval('READS') >= 2, (got, L.eval('READS')))
+    L.execute('SKINAT("BP_Reuse_Skin_Two_C", 990101, { "Body" }, "risky read: Body on BP_Reuse_Skin_Two_C")')
+    got = risky()[n0:]
+    check('  Body read at that address on another class: one line, "risky read: <name> on <class> at 0x<hex> '
+          '(<decimal>); <name> was read there on <old class>"', len(got) == 1 and got[0].endswith(
+              'risky read: Body on BP_Reuse_Skin_Two_C at 0xf1b95 (990101); Body was read there on BP_Reuse_Skin_One_C'), got)
+    check('  written before the read (the live log is flushed per line, so it survives a crash in the read)',
+          L.eval('LINE_BEFORE') is True, L.eval('LINE_BEFORE'))
+    L.execute('SKINAT("BP_Reuse_Skin_Two_C", 990101, { "Body" }); SKINAT("BP_Reuse_Skin_Three_C", 990101, { "Face" })')
+    got = risky()[n0:]
+    check('  the same class again: no second line; another name never read at that address (Face): no line',
+          len(got) == 1, got)
+    check('  logging only: the read still happens', L.eval('READS') >= 5, L.eval('READS'))
+    L.execute('''
+      local c = new("BlueprintGeneratedClass", "/Game/Reuse/BP_Reuse_Plain_C.BP_Reuse_Plain_C")
+      c._addr = 990101
+      local a = new("BP_Reuse_Plain_C", "/Game/Map.PersistentLevel.BP_Reuse_Plain_C_1")
+      a._class = c
+      BEGINPLAY({ get = function() return a end })
+    ''')
+    tail = text()[w0:]
+    check('  a class turning up at a used address with no read by name: no line (the broad round-2 line is gone)',
+          len(risky()[n0:]) == 1 and 'class address reused' not in tail, [x for x in tail.splitlines() if 'reuse' in x][:3])
+
+    # the rules and the caps, on TRACE.byName itself (found through the upvalues of the mod's functions)
+    L.execute('''
+      function FIND_TRACE()
+        local seen = {}
+        local function walk(v, d)
+          if d > 12 or seen[v] then return nil end
+          seen[v] = true
+          if type(v) == "table" then
+            if type(rawget(v, "classKey")) == "function" and type(rawget(v, "byName")) == "function" then return v end
+            for _, x in pairs(v) do
+              if type(x) == "table" or type(x) == "function" then local r = walk(x, d + 1) if r then return r end end
+            end
+          elseif type(v) == "function" then
+            local i = 1
+            while true do
+              local n, x = debug.getupvalue(v, i)
+              if not n then break end
+              if type(x) == "table" or type(x) == "function" then local r = walk(x, d + 1) if r then return r end end
+              i = i + 1
+            end
+          end
+        end
+        return walk(_G, 0)
+      end
+      TR = FIND_TRACE()
+    ''')
+    tr = L.eval('TR')
+    if tr is None:
+        check('  TRACE.byName exists', False)
+        return
+    by = tr.byName
+    n1 = len(risky())
+    by('770001|BP_A_C', 'Mesh'); by('770001|BP_B_C', 'Mesh'); by('770001|BP_B_C', 'Mesh'); by('770001|BP_A_C', 'Mesh')
+    got = risky()[n1:]
+    check('  one line per change of class: A, B, B, A at one address and name give two lines',
+          len(got) == 2 and got[0].endswith('Mesh on BP_B_C at 0xbbfd1 (770001); Mesh was read there on BP_A_C')
+          and got[1].endswith('Mesh on BP_A_C at 0xbbfd1 (770001); Mesh was read there on BP_B_C'), got)
+    by('770002|BP_A_C', 'bHidden'); by('770002|BP_B_C', 'bHidden')
+    by('BlueprintGeneratedClass /Game/X.Y_C', 'Mesh'); by('770003|nil', 'Mesh'); by('770003|BP_C_C', 'Mesh')
+    check('  bHidden (AActor\'s own, the same live property for every actor class) and keys without an address '
+          'or class name: no line', len(risky()) == n1 + 2, risky()[n1 + 2:])
+    # caps: kept (address, name) pairs and lines, each saying so once when reached
+    keep_max, line_max = tr.readMax, tr.riskyMax
+    tr.readMax, tr.riskyMax = tr.readN + 2, tr.riskyN + 2
+    for k in range(5):
+        by(f'{780000 + k}|BP_A_C', 'Mesh')
+    by('780000|BP_B_C', 'Mesh'); by('780004|BP_B_C', 'Mesh')
+    full = [x for x in text().splitlines() if 'risky-read check:' in x]
+    got = risky()[n1:]
+    check('  past the kept-pairs cap: not kept (no line for it later), one line saying so',
+          len(full) == 1 and 'pairs kept; later ones are not kept this session' in full[0]
+          and len(got) == 3 and '780000' in got[-1], (full, got[-2:]))
+    for k in range(3):
+        by('780000|BP_C%d_C' % k, 'Mesh')
+    more = [x for x in text().splitlines() if 'no more risky-read lines this session' in x]
+    check('  past the line cap: one line saying so, then nothing', len(risky()) == n1 + 4 and len(more) == 1,
+          (risky()[n1:], more))
+    tr.readMax, tr.riskyMax = keep_max, line_max
+    cmd(None, t(['1', 'off']))
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix='e33lua_')
     scripts = os.path.join(tmp, 'E33Wardrobe', 'Scripts')
@@ -543,9 +751,11 @@ def main():
     check('  a static mesh component gets no animation line', '[Hat14]' in dt
           and 'instance=' not in hat[:hat.find('[', 2) if hat.find('[', 2) > 0 else len(hat)].split('ACTOR ')[0], hat[:300])
     L.execute('table.remove(ACTORS, 1); table.remove(ACTORS, 1)')
+    risky_checks(check, L, tmp)
+    more = build_checks(check, G, scripts, tmp)
     errors = [l for l in G.getlog().split('\n') if 'failed' in l or 'could not' in l or ' error: ' in l]
     check('no apply errors logged', not errors, errors)
-    av_check(check, [L])
+    av_check(check, [L] + more)
     shutil.rmtree(tmp, ignore_errors=True)   # Windows: the Lua state still holds live_log.txt open
     print(f'\n{fails} failure(s)')
     return 1 if fails else 0

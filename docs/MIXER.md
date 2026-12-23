@@ -52,11 +52,18 @@ The Mixer reads each `.utoc`'s table of contents and warns when paks override th
 the game, it compares packages by their package ID, so a pak whose file list has no folders, or
 lists only some of its files, is compared too; the warning names the asset by its path where any of
 the paks lists it, otherwise by its file name or package ID. That covers enabled mods and paks you installed by hand anywhere under `Paks`.
-The warning says **which one wins in game**.
+The warning says **which one wins in game** when the paks' names give them different priorities
+(`_<N>_P` is priority 100×(N+1), `_P` is 100, any other name 0; Unreal's source and retoc agree on
+this). When the priorities are equal it is a **tie**, and the game's rule for a tie hasn't been
+measured: retoc gives it to the name that sorts later by character code, while a reading of
+Unreal's source gives it to the path that comes earlier. On a tie the warning names the Mixer's
+guess (the earlier path) and says it is a guess; check in game.
 
 Each mod is installed into `~mods\_E33Mixer\<NN> <Mod>\`, where `NN` is its **priority** (0-99,
-default 50). A lower number wins ties. Give a mod a lower number to let it win. The Mixer also warns
-about duplicate file names and clashing container IDs.
+default 50). It changes only the folder name, so it can matter only on a tie, where the Mixer
+guesses that the lower number wins. To settle a tie without a guess, rename the winning mod's paks
+(`.utoc`, `.ucas` and `.pak` alike) to a higher `_<N>_P`; the Mixer doesn't rename paks. The Mixer
+also warns about duplicate file names and clashing container IDs.
 
 ## Previews
 

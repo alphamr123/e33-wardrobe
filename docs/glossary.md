@@ -225,3 +225,11 @@ skips.
 `relocate_console.txt` header and in `--version`. It tells fix builds apart, since VERSION changes
 only at a release. A relocator run started from the app writes the one stamped into the app when it
 was built. It doesn't cover the Mixer, `tools/rules/` or the in-game mod (book ch 22).
+
+**Build id**: which build of the in-game menu or the app made a log, since VERSION changes only at
+a release. The menu's: 12 hex digits main.lua works out at start from its own main.lua and
+menu.lua (FNV-1a 64; line endings don't count; not `variants.lua` or `config.lua`), in the ready
+line ("1.4.0 ready (6 policy hook(s), build 0d1dfcd5a7c7)"), `report.txt` and `dump.txt`; "build
+unknown" when main.lua can't read itself. The app's: SHA-256 over the tools' and the app's sources
+(`app_fingerprint` in `tools/e33common.py`), stamped in when it is built, in its window title and
+`backend.log`. `python scripts/build_id.py` prints both, and the code fingerprint.

@@ -37,6 +37,15 @@ Logs and reports:
   a first WATCHDOG line a minute or more late, or none at the end although there is a crash dump
   made after the log's session started. When the dump is older than the log's session, it says the
   log is from a later session.
+- live_log.txt (the "ready" line), report.txt and dump.txt name the build of the in-game menu
+  ("build <12 hex digits>"), worked out from main.lua and menu.lua each time the game starts, so
+  two builds with the same version number can be told apart. If it can't be worked out they say
+  "build unknown", and the menu starts as before.
+- live_log.txt gets a "risky read:" line just before a read by name that a leftover entry in
+  UE4SS's property cache could break: the same name was read earlier at the same class address on
+  another class. That is the likely cause, supported by both dumps but not proved, of the 17 Oct
+  14:52 and 2 Nov crashes. The line only records; no read is skipped.
+- scripts/build_id.py prints the menu, app and relocator ids of a folder, a zip or a git commit.
 
 Relocator:
 - The note about references the converter couldn't resolve no longer says they "exist nowhere"
@@ -63,12 +72,18 @@ Relocator:
   that its export and bulk data come out byte for byte.
 - Reading a .utoc whose file index has a UTF-16 name with an unpaired surrogate no longer stops
   with a UnicodeDecodeError: the name is read as it is, as package name lists already were.
+- A file name with an unpaired surrogate no longer stops a run while relocate_console.txt or
+  relocate_log.txt is written; variants.lua writes it as `\u{D800}`, which Lua can read. A mod name
+  like that no longer stops fixes.json from being saved.
 
 Mod Mixer (repository only, not in the release download):
 - The "changed by several paks" warning compares packages by their package ID, as the game does, so
   a pak whose file list has no folders, lists only some of its files, has none, or spells a path in
   another letter case is no longer missed. A package no pak names is shown by its package ID as
   retoc list prints it.
+- That warning states a winner only when the paks' priorities differ. On a tie it names the paks
+  that tie and calls its pick a guess, since the game's rule for ties hasn't been measured. The
+  priority box and docs/MIXER.md say the same.
 
 App:
 - The Mods tab says why an option lost a link, as the relocator does: the file is in neither the
@@ -76,6 +91,13 @@ App:
   checked. Only files on /Game/ or /Engine/ paths are named as missing. Mods prepared by an earlier
   version keep the old wording ("a file the mod doesn't include"). The Game log no longer says a
   filled-in texture is one the mod doesn't include.
+- Setup, About, the window title and backend.log name the app's build, and Setup the builds of the
+  installed and the bundled in-game menu. Copy problems names all of them and the running menu's.
+- Game log: a stall the session ended in is shown as such. If it was long or came during the menu's
+  own work it is called a freeze; a short one with the menu idle may be a loading screen the player
+  closed. With log following off, the last session is read again when the game closes.
+- Game log: long frames (the log's hitch lines) are shown, as three grouped entries at most: with no
+  mod work before them, right after mod work, or made by the mod's own work.
 
 In-game menu:
 - main.lua: the propOf comment no longer gives "class still loading" as the cause of the 17 Oct
@@ -111,7 +133,8 @@ In-game menu:
   hook, what Fix look asks for and what the game re-dresses, the measured loop tick of about
   63.8 ms); the map-load quiet time uses TICK_MS like the pass it waits for (same value today).
 - In-game menu and docs/USAGE.md: the Fix look help says the game may re-dress only the party
-  leader (the mod still asks for everyone).
+  leader (the mod still asks for everyone). Fix look's log line and status say the same: the game
+  was asked to re-dress so many characters.
 
 For developers:
 - Running app/e33wardrobe.spec outside PyInstaller (without a workpath) no longer leaves an
@@ -119,6 +142,10 @@ For developers:
 - docs/glossary.md: the dump marks (SPINNING, HELD, BUSY, `SPINNING?`), the busy window (about
   0.64 s) and Fix look brought up to the code, and a new entry for the code fingerprint.
   docs/DEVELOPMENT.md: the release step renames `## Unreleased` to the version.
+- The GitHub build installs exact package versions (requirements-build.txt; the app's and the tests'
+  are the ones the tests passed with) and pins its actions to commits, on releases that run on Node
+  24. It runs the tests a second time outside UTF-8 mode, with cp1252 output, as when a player
+  redirects a tool's output to a file. Not yet run on GitHub.
 
 ## 1.4.0
 

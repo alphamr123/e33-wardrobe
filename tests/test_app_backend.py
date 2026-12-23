@@ -87,7 +87,7 @@ DETAIL_KEYS = {'id', 'name', 'characters', 'replaces', 'options', 'size', 'folde
 OPTION_KEYS = {'id', 'label', 'changes', 'textures', 'tags', 'swatch', 'ok', 'error', 'notes', 'files', 'images',
                'missing', 'rules'}
 IMAGE_KEYS = {'ref', 'name', 'path', 'kind', 'width', 'height', 'format', 'swatch'}
-STATE_KEYS = {'version', 'first_run', 'game', 'ue4ss', 'menu', 'library', 'game_running', 'tools'}
+STATE_KEYS = {'version', 'build', 'first_run', 'game', 'ue4ss', 'menu', 'library', 'game_running', 'tools'}
 MONITOR_KEYS = {'watching', 'game_running', 'since', 'menu_active', 'last_activity', 'ended', 'date', 'problems',
                 'on_screen', 'tail'}
 
@@ -160,13 +160,20 @@ def test_ue4ss_and_menu(root, gp_root):
     check('menu folder: <ue4ss>\\Mods\\E33Wardrobe', lua == os.path.join(b, 'ue4ss', 'Mods', 'E33Wardrobe'), lua)
     bundled = paths.lua_version(os.path.join(ROOT, 'lua', 'E33Wardrobe', 'Scripts', 'main.lua'))
     m = paths.menu_info(lua)
-    check('menu not installed yet', m == {'installed': False, 'version': None, 'bundled': bundled, 'update': False}, m)
+    bundled_build = getattr(paths, 'lua_build', lambda d: 'no lua_build')(os.path.join(ROOT, 'lua', 'E33Wardrobe', 'Scripts'))
+    check('menu not installed yet', m == {'installed': False, 'version': None, 'build': None, 'bundled': bundled,
+                                          'bundled_build': bundled_build, 'update': False}, m)
     touch(os.path.join(lua, 'Scripts', 'main.lua'), '-- old\nlocal MOD = "E33Wardrobe"\nlocal VERSION = "1.0.0"   -- x\n')
     m = paths.menu_info(lua)
     check('menu installed: its version from main.lua, the bundled one, and an update offered',
           m['installed'] and m['version'] == '1.0.0' and m['bundled'] == bundled and bundled and m['update'], m)
     touch(os.path.join(lua, 'Scripts', 'main.lua'), f'local VERSION = "{bundled}"\n')
     check('  no update when it is the bundled version', not paths.menu_info(lua)['update'])
+    lbi = getattr(paths.tools()['common'], 'lua_build_id', lambda d: 'no lua_build_id')
+    m = paths.menu_info(lua)
+    check('  (D18) the installed menu\'s build and this app\'s: the ids their ready lines show',
+          m.get('build') == lbi(os.path.join(lua, 'Scripts')) and m.get('build') is not None
+          and m.get('bundled_build') == lbi(os.path.join(ROOT, 'lua', 'E33Wardrobe', 'Scripts')), m)
     os.remove(os.path.join(lua, 'Scripts', 'main.lua'))
 
 
@@ -812,6 +819,8 @@ def test_api_basics(root):
     check('state: all keys; first run; the game not found here', set(st) == STATE_KEYS and st['first_run']
           and st['game']['found'] is False and st['ue4ss'] == {'installed': False, 'version': None, 'ok': False,
                                                                  'problem': None}, st)
+    check('  (D18) the app\'s build id', st.get('build') is not None and st.get('build') == getattr(paths, 'app_build', None)()
+          and st['menu'].get('bundled_build'), (st.get('build'), st['menu']))
     check('  versions and tools', st['version'] == paths.tools()['common'].VERSION and st['menu']['bundled']
           and 'zip' in st['tools']['formats'] and isinstance(st['tools']['retoc'], bool), st)
     check('without a game: adding is refused with a reason', a.add_paths(['x']) == {'ok': False, 'error': 'Pick the game folder first.'})
@@ -837,6 +846,25 @@ def test_api_basics(root):
     m = b.monitor()
     check('monitor: the Monitor keys (from app/backend/monitor.py, or empty without it)', MONITOR_KEYS <= set(m), m)
     check('problems_text: plain text', isinstance(b.problems_text(), str) and b.problems_text().strip())
+    blua = os.path.join(b._lua_dir() or TMP, 'Scripts')
+    touch(os.path.join(blua, 'main.lua'), 'local VERSION = "1.0.0"\n-- installed\n')
+    t, bst = b.problems_text(), b.get_state()
+    lbi = getattr(paths.tools()['common'], 'lua_build_id', lambda d: 'no lua_build_id')
+    check('  (D18) Copy problems names the app\'s build, the installed menu\'s and the one this app has',
+          b._monitor is not None and t.startswith('E33 Wardrobe: game log problems')
+          and f"E33 Wardrobe {paths.app_label()}" in t and paths.app_build() and paths.app_build() in t
+          and f"Menu: 1.0.0 (build {lbi(blua)}) (app has {bst['menu']['bundled']}, build {bst['menu']['bundled_build']})"
+          in t and bst['menu']['build'] == lbi(blua), t.splitlines()[:4])
+    os.remove(os.path.join(blua, 'main.lua'))
+    check('  without the menu: "Menu: not installed" and the build this app has',
+          f"Menu: not installed (app has {bst['menu']['bundled']}, build {bst['menu']['bundled_build']})"
+          in b.problems_text(), b.problems_text().splitlines()[:4])
+    b.get_state = lambda: {'ok': False, 'error': 'Something went wrong (OSError: x).'}      # what api_method returns
+    check('  the state can\'t be read: says so, not "not installed"; the monitor\'s text is still there',
+          "Menu: couldn't be checked. Something went wrong (OSError: x)." in b.problems_text()
+          and 'not installed' not in b.problems_text() and b.problems_text().startswith('E33 Wardrobe: game log problems'),
+          b.problems_text().splitlines()[:4])
+    del b.get_state
     check('add_paths: nothing usable', b.add_paths([os.path.join(TMP, 'nothing.txt')])['ok'] is False)
     lib = b.get_settings()['library']
     check('  the library folder itself is refused', b.add_paths([os.path.dirname(lib)])['ok'] is False)
@@ -888,6 +916,25 @@ def test_api_basics(root):
     check('monitor_file(ue4ss): UE4SS.log alone; last: none yet; unknown names refused', u['which'] == 'ue4ss'
           and not u['exists'] and u['tail'] == [] and b.monitor_file('last')['exists'] is False
           and b.monitor_file('other')['ok'] is False, u)
+    # FIX3 C r2: a stall open at the end of live_log.txt is a freeze only once the game is gone, and the cache
+    # must not keep the answer from while it ran (the files don't change when a frozen game is ended)
+    touch(os.path.join(lua, 'live_log.txt'), '10:00:00 #1 session start 2026-10-10 10:00:00\r\n'
+          '10:00:40 #2 WATCHDOG: the game thread has not run for 36 s; mod state: idle (since 10:00:04)\r\n')
+    pv = b.monitor_file('previous')['version']
+    b._game_running = lambda: True
+    f = b.monitor_file('last')
+    st = {p['key']: p['title'] for p in f['problems']}.get('watchdog-idle')
+    check('monitor_file(last) while the game runs: the open stall is still going',
+          st == 'The game stopped responding for 36 s', f)
+    b._game_running = lambda: False
+    f2 = b.monitor_file('last', f['version'])
+    st = {p['key']: p['title'] for p in f2.get('problems', [])}.get('watchdog-idle')
+    check('  the game closed, the files unchanged: a new version, and the stall is the freeze the session ended in',
+          not f2.get('unchanged') and f2['version'] != f['version'] and st is not None
+          and st.startswith('The game froze'), f2)
+    b._game_running = lambda: True
+    check('  previous: its version does not follow the game', b.monitor_file('previous', pv).get('unchanged') is True)
+    del b._game_running
     shutil.rmtree(lua, ignore_errors=True)   # Windows: a log file still open can't be deleted
     check('every method answers JSON-able data, never raises', json.dumps([b.get_state(), b.list_mods(), b.poll(),
                                                                            b.get_settings(), b.mod_details(None)]) and True)
@@ -1461,6 +1508,164 @@ def test_bundle_job():
           rx.search('843 Clea (Short).v2 [x]+y') and not rx.search('843 Clea (Short).v2 [x]+yz') and '\\' not in rx.pattern)
 
 
+def test_build_ids():
+    """D18: which build made a log, a report or the app: VERSION is the same for every fix build."""
+    import re
+    common = paths.tools()['common']
+    lbi, afp = getattr(common, 'lua_build_id', None), getattr(common, 'app_fingerprint', None)
+    d = os.path.join(TMP, 'buildid')
+    s = os.path.join(d, 'Scripts')
+    touch(os.path.join(s, 'main.lua'), 'a\n')
+    h = 0xcbf29ce484222325                      # the textbook FNV-1a 64, over the bytes the docstring names
+    for b in b'main.lua\x002\x00a\nmenu.lua\x00missing\x00':
+        h = ((h ^ b) * 0x100000001b3) % 2 ** 64
+    check('D18: lua_build_id = FNV-1a 64 over main.lua then menu.lua (name, NUL, length, NUL, bytes; a missing '
+          'one marked), first 12 hex digits', lbi is not None and lbi(s) == f'{h:016x}'[:12],
+          (lbi and lbi(s), f'{h:016x}'))
+    real = os.path.join(ROOT, 'lua', 'E33Wardrobe', 'Scripts')
+    one = lbi(real) if lbi else None
+    copy = os.path.join(d, 'copy', 'Scripts')
+    os.makedirs(copy)
+    for f in ('main.lua', 'menu.lua'):
+        data = open(os.path.join(real, f), 'rb').read().replace(b'\r\n', b'\n')
+        touch(os.path.join(copy, f), data.replace(b'\n', b'\r\n'))
+    touch(os.path.join(copy, 'variants.lua'), 'return {}\n')
+    touch(os.path.join(copy, 'config.lua'), 'return { keys = {} }\n')
+    check('  CRLF line ends, variants.lua and config.lua change nothing', one is not None and lbi(copy) == one,
+          (lbi(copy) if lbi else None, one))
+    with open(os.path.join(copy, 'menu.lua'), 'ab') as f:
+        f.write(b'-- one more line\r\n')
+    check('  one more line in menu.lua: another id', lbi is not None and lbi(copy) not in (one, None))
+    os.remove(os.path.join(copy, 'main.lua'))
+    check('  main.lua missing: None (the mod then says "build unknown")', lbi is not None and lbi(copy) is None)
+
+    fp = afp(ROOT) if afp else None
+    check('the app\'s build id: 12 hex digits over the tools\' and the app\'s sources, the same on a second call',
+          fp is not None and re.fullmatch(r'[0-9a-f]{12}', fp) is not None and afp(ROOT) == fp, fp)
+    ac = os.path.join(d, 'appcopy')
+    shutil.copytree(os.path.join(ROOT, 'app'), os.path.join(ac, 'app'), ignore=shutil.ignore_patterns('__pycache__'))
+    os.makedirs(os.path.join(ac, 'tools'))
+    for f in common.FINGERPRINT_FILES:
+        shutil.copy(os.path.join(ROOT, 'tools', f), os.path.join(ac, 'tools'))
+    touch(os.path.join(ac, 'app', 'backend', '__pycache__', 'x.pyc'), b'\0')
+    check('  a copy of the same sources (plus __pycache__) has the same id', afp is not None and afp(ac) == fp,
+          afp(ac) if afp else None)
+    changed = {}
+    for rel in ('app/e33app.py', 'app/ui/app.css', 'app/backend/jobs.py', 'tools/e33fixes.py', 'app/API.md',
+                'app/e33wardrobe.spec'):
+        full = os.path.join(ac, *rel.split('/'))
+        old = open(full, 'rb').read()
+        with open(full, 'ab') as f:
+            f.write(b'\n')
+        changed[rel] = afp(ac) != fp if afp else None
+        open(full, 'wb').write(old)
+    check('  a change in app/e33app.py, app/ui, app/backend or a tool file gives another id; app/API.md and the '
+          'spec are not code it runs', changed == {'app/e33app.py': True, 'app/ui/app.css': True,
+                                                     'app/backend/jobs.py': True, 'tools/e33fixes.py': True,
+                                                     'app/API.md': False, 'app/e33wardrobe.spec': False}, changed)
+
+    # the app says it: window title and backend.log (paths.app_label), from the sources or the stamp
+    ab, al = getattr(paths, 'app_build', None), getattr(paths, 'app_label', None)
+    if ab and al:
+        paths._BUILD.clear()
+        check('paths.app_build: the sources\' id when run from them; app_label "<VERSION> (build <id>)"',
+              ab() == fp and al() == f'{common.VERSION} (build {fp})', (ab(), al()))
+        frozen, res = paths.FROZEN, paths.resource_dir
+        try:
+            paths.FROZEN, paths.resource_dir = True, (lambda: d)
+            touch(os.path.join(d, 'app_fingerprint.txt'), 'abcdef123456\n')
+            paths._BUILD.clear()
+            got1 = (ab(), al())
+            touch(os.path.join(d, 'app_fingerprint.txt'), 'not an id\n')
+            paths._BUILD.clear()
+            got2 = (ab(), al())
+        finally:
+            paths.FROZEN, paths.resource_dir = frozen, res
+            paths._BUILD.clear()
+        check('  a built app: the id stamped in (app_fingerprint.txt); a bad stamp: "(build unknown)"',
+              got1 == ('abcdef123456', f'{common.VERSION} (build abcdef123456)')
+              and got2 == (None, f'{common.VERSION} (build unknown)'), (got1, got2))
+    else:
+        check('paths.app_build and paths.app_label exist', False)
+    blog = os.path.join(paths.app_data_dir(), 'backend.log')
+    api_mod._log_error('test_build_ids', 'Traceback: a test entry')
+    tail = open(blog, encoding='utf-8').read().splitlines()[-2:] if os.path.isfile(blog) else []
+    check('backend.log: each entry names the build: "[time] where (E33 Wardrobe <VERSION> (build <id>)):"',
+          len(tail) == 2 and tail[0].endswith(f'] test_build_ids (E33 Wardrobe {common.VERSION} (build {fp})):')
+          and tail[1] == 'Traceback: a test entry', tail)
+    e33app = open(os.path.join(ROOT, 'app', 'e33app.py'), encoding='utf-8').read()
+    check('  the window title is "E33 Wardrobe <app_label>"', "create_window(f'E33 Wardrobe {app_label()}'" in e33app)
+
+    # the built app stamps both ids: app/e33wardrobe.spec run with stand-ins for PyInstaller's classes
+    spec = os.path.join(ROOT, 'app', 'e33wardrobe.spec')
+    got = {}
+
+    class _Rec:
+        def __init__(self, *a, **k):
+            got.setdefault(type(self).__name__, k)
+    ns = {'SPECPATH': os.path.dirname(spec), 'workpath': os.path.join(d, 'build'), '__file__': spec,
+          'Analysis': type('Analysis', (_Rec,), {'binaries': [], 'datas': [], 'scripts': [], 'pure': []}),
+          'PYZ': type('PYZ', (_Rec,), {}), 'EXE': type('EXE', (_Rec,), {}), 'COLLECT': type('COLLECT', (_Rec,), {})}
+    try:
+        exec(compile(open(spec, encoding='utf-8').read(), spec, 'exec'), ns)
+        stamps = {os.path.basename(s): open(s, encoding='utf-8').read().strip()
+                  for s, dest in got.get('Analysis', {}).get('datas', []) if dest == '.' and s.endswith('fingerprint.txt')}
+    except Exception as e:
+        stamps = repr(e)
+    check('the spec stamps app_fingerprint.txt (the app\'s build) next to build_fingerprint.txt (the relocator\'s '
+          'code, as before)', stamps == {'build_fingerprint.txt': common.code_fingerprint(os.path.join(ROOT, 'tools')),
+                                         'app_fingerprint.txt': fp}, stamps)
+
+    # scripts/build_id.py: the ids for the working tree, a release zip, a built app's folder, a commit
+    bid = os.path.join(ROOT, 'scripts', 'build_id.py')
+
+    def ids(*args):
+        r = subprocess.run([sys.executable, bid, *args], capture_output=True, text=True, cwd=ROOT)
+        return r.returncode, {ln[:13].strip(): ln[14:33].strip() for ln in r.stdout.splitlines() if len(ln) > 14}, r.stdout + r.stderr
+    rc, got, out = ids()
+    check('build_id.py (working tree): the in-game menu\'s build, the app\'s build, the relocator\'s code',
+          rc == 0 and got == {'in-game menu': f'build {one}', 'app': f'build {fp}',
+                              'relocator': f'code {common.code_fingerprint(os.path.join(ROOT, "tools"))}'}, out)
+    rel = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'build_release.py'), '--out', os.path.join(d, 'dist')],
+                         capture_output=True, text=True, cwd=ROOT)
+    luazip = os.path.join(d, 'dist', f'E33Wardrobe-Lua-{common.VERSION}.zip')
+    rc, got, out = ids(luazip) if os.path.isfile(luazip) else (None, None, rel.stdout + rel.stderr)
+    check('  build_release.py prints the menu\'s build; build_id.py on its Lua zip gives the same',
+          f'in-game menu in both: build {one} ' in rel.stdout and rc == 0 and got == {'in-game menu': f'build {one}'},
+          (rel.stdout[-300:], out))
+    built = os.path.join(d, 'E33 Wardrobe')
+    for f in ('main.lua', 'menu.lua'):
+        shutil.copy(os.path.join(real, f), os.path.join(os.path.dirname(touch(os.path.join(
+            built, '_internal', 'lua', 'E33Wardrobe', 'Scripts', 'x'))), f))
+    touch(os.path.join(built, '_internal', 'app_fingerprint.txt'), 'abcdef123456\n')
+    touch(os.path.join(built, '_internal', 'build_fingerprint.txt'), '123456abcdef\n')
+    rc, got, out = ids(built)
+    check('  on a built app\'s folder: its menu\'s build, and the two stamps', rc == 0 and got == {
+        'in-game menu': f'build {one}', 'app': 'build abcdef123456', 'relocator': 'code 123456abcdef'}, out)
+    rc, got, out = ids(os.path.join(d, 'nothing'), ) if os.makedirs(os.path.join(d, 'nothing')) is None else None
+    check('  a folder with none of them: exit 1, said so', rc == 1 and 'No main.lua, app or tools found' in out, out)
+    rc, got, out = ids(os.path.join(d, 'no such folder'))
+    check('  a path that doesn\'t exist: exit 1, "No such file or folder: <path>"', rc == 1
+          and f"No such file or folder: {os.path.join(d, 'no such folder')}" in out and 'Traceback' not in out, out)
+    rc, got, out = ids('--git', 'no-such-rev-e33')
+    check('  --git with a revision git doesn\'t know: exit 1, "git could not read <rev>: <git\'s message>", no traceback',
+          rc == 1 and 'git could not read no-such-rev-e33: ' in out and len(out.strip().splitlines()) == 1
+          and 'Traceback' not in out, out)
+    if os.path.isdir(os.path.join(ROOT, '.git')):
+        rc, got, out = ids('--git', 'HEAD')
+        gd = os.path.join(d, 'githead')
+        os.makedirs(gd)
+        for f in ('main.lua', 'menu.lua'):
+            with open(os.path.join(gd, f), 'wb') as fh:
+                fh.write(subprocess.run(['git', 'show', f'HEAD:lua/E33Wardrobe/Scripts/{f}'], cwd=ROOT,
+                                        capture_output=True).stdout)
+        check('  --git HEAD: the ids of that commit\'s files (read with git show)',
+              rc == 0 and got.get('in-game menu') == f'build {lbi(gd)}' and set(got) == {'in-game menu', 'app', 'relocator'},
+              out)
+    else:
+        print('(no .git here: build_id.py --git not checked)')
+
+
 def main():
     # the real game may be open on a dev PC: the app would refuse every change ("Close the game
     # first"). Tests of that guard switch it on themselves.
@@ -1473,6 +1678,7 @@ def main():
     test_library_view()
     test_jobs()
     test_api_basics(fake_game(os.path.join(TMP, 'apigame')))
+    test_build_ids()
     test_culprit_unit()
     test_fixes()
     test_bundle_job()
