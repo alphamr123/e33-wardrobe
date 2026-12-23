@@ -35,8 +35,8 @@ os.environ.pop('E33_LUA_TEMPLATE', None)
 from app.backend import api as api_mod, archives, jobs, library, paths   # noqa: E402
 from make_fake_library import tiny_utoc   # noqa: E402
 
-fails = 0
-
+fails, opened = 0, []
+os.startfile = api_mod.webbrowser.open = opened.append     # record it: a test opens no window or web page
 
 
 def link_or_copy(src, dst):
@@ -847,11 +847,11 @@ def test_api_basics(root):
           and b.get_settings() == {'library': os.path.join(TMP, 'MyLibrary'), 'watch_game': False}, s)
     b.save_settings({'library': ''})
     check('  an empty library goes back to the default', b.get_settings()['library'] == lib)
-    check('open_path: returns the path off Windows; unknown targets are errors',
+    check('open_path: opens the folder and returns its path; unknown targets are errors',
           b.open_path('game') == {'ok': True, 'path': os.path.normpath(root)} and b.open_path('nothing here')['ok'] is False
           and b.open_path('report')['ok'] is False)
     check('open_url: known names only', b.open_url('github')['ok'] and b.open_url('nexus')['url'].endswith('/938')
-          and b.open_url('elsewhere')['ok'] is False)
+          and b.open_url('elsewhere')['ok'] is False and len(opened) == (3 if paths.IS_WINDOWS else 0), opened)
     check('mod ids never leave the library (separators, drive letters, "..")',
           library.safe_child(TMP, 'C:') is None and library.safe_child(TMP, '..') is None
           and library.safe_child(TMP, 'a/b') is None and library.safe_child(TMP, 'a\\b') is None
