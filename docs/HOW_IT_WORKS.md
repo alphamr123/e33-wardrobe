@@ -326,6 +326,12 @@ writes. If the loop hasn't run for 6 s it writes one line with the mod's state a
 (`idle` means the mod wasn't working: the stall is in the game or engine). It never calls into
 UE4SS or the engine.
 
+Two more files help find bugs. `scenes.txt` (`TRACE.recordScene`) lists every body in a map with its actor's
+Blueprint and the mesh the game put there (under a worn outfit too), for `tests/test_lua_scenes.py`.
+`selftest.txt` comes from the self-test (`TRACE.testStart`): it applies each option alone through the normal
+pass and judges it with the body count above, which searches bodies by another rule than the pass does. While it
+runs, `selection.txt` and `settings.txt` are not written (`FILES.hold`).
+
 ## In-game menu
 
 The menu is native UMG built from Lua: a bare `/Script/UMG.UserWidget` with a hand-made

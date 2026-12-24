@@ -35,6 +35,8 @@ lua/E33Wardrobe/live_log.txt
 lua/E33Wardrobe/live_log_previous.txt
 lua/E33Wardrobe/dump.txt
 lua/E33Wardrobe/report.txt
+lua/E33Wardrobe/scenes*.txt
+lua/E33Wardrobe/selftest.txt
 lua/E33Wardrobe/wardrobe_registry.json
 # a player's own settings (releases ship config.example.lua only)
 lua/E33Wardrobe/Scripts/config.lua

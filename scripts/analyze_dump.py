@@ -38,7 +38,9 @@ seconds to ten on a ProcDump (no Exception stream: every thread's stack is scann
 27 Nov 2026); on a full dump, with far more memory ranges, expect it to be slow.
 """
 import logging
+import mmap
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -327,6 +329,10 @@ def main():
         if rip is not None:
             m, a = where(mods, rip)
             print(f'  registers at the fault: rip {f"{m}+{a:#x}" if m else hex(rip)}, rsp {rsp:#x}')
+    maps = map_names(args[0])
+    if maps:
+        print('\nmaps named in the dump (in a crash while travelling: the one being opened): '
+              + ', '.join(f'{n} ({c}x)' for n, c in maps[:5]))
     fault = show_thread(mf, mods, name, 0, names)
     if exc_ti not in (None, 0):
         # PC 17 Oct 16:09: the game crashed on a worker ("Foreground Worker #0"); the game thread only waited
@@ -344,6 +350,19 @@ def main():
         else:
             print('\nno exception record on any thread\'s stack (a freeze, not a crash?)')
     return 0
+
+
+def map_names(path):
+    """[(map package, times)] named in the dump, the most frequent first: maps ("/Game/Levels/...") as the
+    engine passes them around while it opens one. 25 Dec: a crash while a new region was opening; no log
+    said which, the dump named it five times."""
+    found = {}
+    # mapped, not read: a full dump is several GB
+    with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        for m in re.finditer('/Game/Levels/'.encode('utf-16-le') + rb'(?:[\x21-\x7e]\x00)+', data, re.S):
+            name = re.split(r'[.:?]', m[0].decode('utf-16-le'))[0]
+            found[name] = found.get(name, 0) + 1
+    return sorted(found.items(), key=lambda x: (-x[1], x[0]))
 
 
 def thread_names(path):

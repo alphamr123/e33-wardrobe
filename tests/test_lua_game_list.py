@@ -75,6 +75,8 @@ function mesh_(pkg)
   return get(full)
 end
 COMPS = {}
+function RegisterLoadMapPreHook(fn) MAPLEAVING = fn end
+function RegisterLoadMapPostHook(fn) MAPLOADED = function(world) fn(nil, world) end end
 local baseFAO = FindAllOf
 function FindAllOf(n)
   if n == "SkeletalMeshComponent" then return COMPS end
@@ -132,17 +134,21 @@ def variants():
     return 'return {\n' + ',\n'.join(out) + '\n}\n'
 
 
-def session():
+LAST = None                                     # the newest session's Lua runtime
+
+
+def session(settings='auto_wear = false\n', options=None):
     """The mod started in a mock of its own: (Lua globals, menu API, actor(), mesh shown by a body, folder)."""
+    global LAST
     tmp = tempfile.mkdtemp(prefix='e33list_')
     mod = os.path.join(tmp, 'E33Wardrobe')
     scripts = os.path.join(mod, 'Scripts')
     os.makedirs(scripts)
     shutil.copy(base.MAIN, scripts)
-    open(os.path.join(scripts, 'variants.lua'), 'w').write(variants())
+    open(os.path.join(scripts, 'variants.lua'), 'w').write(options or variants())
     open(os.path.join(scripts, 'menu.lua'), 'w').write('return { init = function(api) API_OUT = api end }\n')
-    open(os.path.join(mod, 'settings.txt'), 'w').write('auto_wear = false\n')
-    L = lua54.LuaRuntime(unpack_returned_tuples=True)
+    open(os.path.join(mod, 'settings.txt'), 'w').write(settings)
+    L = LAST = lua54.LuaRuntime(unpack_returned_tuples=True)
     L.execute(base.MOCK)
     L.execute(SCEN)
     L.eval('function(src, name) local f, e = load(src, name); if not f then error(e) end; return f end')(

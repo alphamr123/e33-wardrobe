@@ -221,6 +221,8 @@ In the UE4SS console or the game console:
 | `wardrobe report` | Write `dump.txt` and `report.txt` |
 | `wardrobe fix` | Fix look |
 | `wardrobe clean` / `wardrobe clean off` | Switch Clean on / off |
+| `wardrobe test` / `wardrobe test lune` | Self-test: try every option (of one character) on the characters here and write `selftest.txt`; again: stop ([more](TROUBLESHOOTING.md#self-test)) |
+| `wardrobe scene` | Add who is here, and in what, to `scenes.txt` (for the developer's tests) |
 
 The same commands can come from a file: lines written into `commands.txt` next to the mod are run
 about once a second (without the word `wardrobe`), logged and the file is deleted. The file also

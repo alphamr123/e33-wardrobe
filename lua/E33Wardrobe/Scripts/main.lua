@@ -90,6 +90,7 @@ end
 local savedSettings = {}
 
 local function saveSettings()
+    if FILES.hold then return end               -- the self-test's settings aren't the player's
     for k, v in pairs(SETTINGS) do
         if savedSettings[k] ~= nil and savedSettings[k] ~= v and liveSink then
             liveSink(string.format("setting %s = %s", k, tostring(v)))
@@ -169,7 +170,10 @@ local function closeLive()
 end
 
 openLive()
-liveSink = function(msg) live("log: %s", msg) end
+liveSink = function(msg)
+    if msg:find("failed", 1, true) or msg:find("^could not") or msg:find("^error: ") then REC.fails = (REC.fails or 0) + 1 end      -- the self-test asks
+    live("log: %s", msg)
+end
 for k, v in pairs(SETTINGS) do savedSettings[k] = v end
 
 local liveCtx, passChanges = "", 0             -- which actor/component a pass is working on
@@ -292,6 +296,8 @@ TRACE.scene = function(a)
     if now - (TRACE.sceneAt[name] or -10) < 5 then return end
     TRACE.sceneAt[name] = now
     live("scene: %s began", name)
+    if name:find("^BP_%u%l+_Battle%d*_C$") then TRACE.battleAt, TRACE.sceneStart = now, "a battle" end  -- TRACE.battleScene
+    if name:find("^BP_Dialogue_") or name == "LevelSequenceActor" then TRACE.sceneStart = "a scene" end -- TRACE.testTick
 end
 -- "Busy": a burst of new actors (a map, a cutscene or a battle being set up) or a long frame in
 -- the last 10 loop ticks. New skins and passes wait for calm (at most 200 ticks): both freezes on
@@ -504,6 +510,7 @@ local function picked(id)
 end
 
 local function saveSelection()
+    if FILES.hold then return end               -- the self-test's picks aren't the player's
     local f = io.open(FILES.SEL, "w")
     if not f then log("cannot write %s", FILES.SEL) return end
     local ids = {}
@@ -2545,9 +2552,13 @@ local function applyToActor(actor, doneComps)
                         if liveF then live("    under it: %s", Wear.slotList(mp, nm, mats, FORCED_FROM[fk].names)) end
                     end
                     if FORCED_FROM[fk] and not FORCED_FROM[fk].gaveUp then
-                        FORCED_FROM[fk].set, FORCED_FROM[fk].at = force.pkg, now
                         newMesh = loadObj(force.pkg, force.obj)
+                        FORCED_FROM[fk].set, FORCED_FROM[fk].at = newMesh and force.pkg or nil, now
                         wearReset = nm
+                        if not newMesh then         -- a mod file gone: it read "1/1 asset(s); worn" (self-test's mock)
+                            look.why = "its mesh could not be loaded"
+                            if fo then APPLIED[fo:lower()][force.vid or "?"] = nil end
+                        end
                     end
                 elseif prev then
                     prev.set = force.pkg
@@ -2854,6 +2865,8 @@ end
 -- dresses them (forEachMappedMeshOwner): any component named like a body whose actor's class names a
 -- character, whatever its mesh and folder, and what each shows is read again. Outfit actors
 -- (BP_CharacterSkin_*) don't count: a pass always looks at them, and most are hidden.
+-- Only actors in a level: cutscene assets hold copies of their actors ("...:MovieScene_0.ExpiredSpawnable_24"),
+-- which made it "Maelle 1 of 10" on the world map (PC 25 Dec).
 -- Sets TRACE.bodies: character -> { n, ok, miss = { "actor (why)" } }. unseen (optional list): gets a
 -- line for every body the last pass didn't look at, whoever's it is (dump.txt).
 TRACE.countBodies = function(unseen)
@@ -2865,7 +2878,7 @@ TRACE.countBodies = function(unseen)
         local p = m and pkgPath(m, true)
         local okO, owner = false, nil
         if p then okO, owner = pcall(function() return c:GetOwner() end) end
-        if okO and alive(owner) and not isSkinActor(owner) then
+        if okO and alive(owner) and not isSkinActor(owner) and (fullPath(owner) or ""):find("PersistentLevel.", 1, true) then
             local name, look = leafName(owner, true) or "?", TRACE.looked[c:GetAddress()]
             local _, cls = TRACE.classKey(owner)
             local cpath = cls and fullPath(cls) or ""
@@ -2892,6 +2905,7 @@ TRACE.countBodies = function(unseen)
                         local e = forOutfit(active, p)[(TO_ORIGINAL[p:lower()] or p):lower()]
                         want = e and e.class == "SkeletalMesh" and e or nil
                     end
+                    if want and want.pkg:lower() == p:lower() then b.mine = (b.mine or 0) + 1 end    -- shows a pick's mesh
                     if want and want.pkg:lower() ~= p:lower() then why = look.why or ("shows " .. p:match("[^/]+$"))
                     elseif not want then why = look.why end
                 end
@@ -3218,9 +3232,100 @@ local function applyIfDue()                     -- the game-thread loop
             return
         end
         PASS.waitFrom = nil
+        if TRACE.sceneDue then                  -- a new map: recorded as the game left it, the pass a tick later
+            TRACE.sceneDue = nil
+            if B.mode() ~= "off" then pcall(TRACE.recordScene, "before the first pass") return end
+        end
         PASS.due = nil
         runApply()
     end
+end
+
+-- Scenes: who is in a map and what the game itself put on them, one line per body, in scenes.txt (the
+-- session before: scenes_previous.txt). tests/test_lua_scenes.py plays such a file against this file, so
+-- a new build meets the real camp, world map and battle before the player does. (25 Dec: every bug found
+-- in the game that week came from something the tests' imitation of it didn't have.) Written once per
+-- map, just before the mod's first pass there, 10 s into a battle, and with Ctrl+F9; the first two only
+-- in test sessions (b_swap on), like the speed test. Paths and names only.
+--   # <n> <time> <map> (<why>) <build>
+--   A <id> <actor> <class> <skin class it derives from, or -> <name on its skin component, or ->
+--   C <id> <component> <mesh the game put there>
+TRACE.sceneN, TRACE.baseOf = 0, {}
+TRACE.skinBase = function(a)                    -- the skin class (SKIN_CLASSES) it derives from
+    local key, s = TRACE.classKey(a)
+    if not key then return "-" end
+    if TRACE.baseOf[key] == nil then
+        local base = "-"
+        for _ = 1, 16 do
+            if not valid(s) then break end
+            local n = leafName(s)
+            for _, cn in ipairs(SKIN_CLASSES) do if n == cn then base = cn end end
+            if base ~= "-" then break end
+            local ok, sup = pcall(function() return s:GetSuperStruct() end)
+            if not ok then break end
+            s = sup
+        end
+        TRACE.baseOf[key] = base
+    end
+    return TRACE.baseOf[key]
+end
+-- The game's own mesh on a component: under a worn one, or the original of an option's copy.
+TRACE.gameMesh = function(c, p)
+    local at = tostring(c:GetAddress()) .. "|"
+    for k, r in pairs(FORCED_FROM) do
+        if k:sub(1, #at) == at and r.set and r.set:lower() == p:lower() then return r.path end
+    end
+    return TO_ORIGINAL[p:lower()] or p
+end
+TRACE.recordScene = function(why)
+    if not liveF or TRACE.sceneN >= 24 then return end
+    step("scene: record (FindAllOf)")
+    local t0 = os.clock()
+    local ok, all = pcall(FindAllOf, "SkeletalMeshComponent")
+    if not ok or type(all) ~= "table" then return end
+    local ids, out, nA, nC = {}, {}, 0, 0
+    for _, c in ipairs(all) do
+        local name = valid(c) and alive(c, true) and leafName(c, true) or ""
+        local m = WEAR_COMPS[name] and getMesh(c, true)
+        local p = m and pkgPath(m, true)
+        local okO, owner = false, nil
+        if p then okO, owner = pcall(function() return c:GetOwner() end) end
+        if okO and alive(owner) and nC < 1500 then
+            local at = owner:GetAddress()
+            if not ids[at] then
+                nA = nA + 1
+                ids[at] = nA
+                local _, cls = TRACE.classKey(owner)
+                local own
+                if isSkinActor(owner) or TRACE.partyActor(owner) then
+                    for _, sc in ipairs(TRACE.skinComps(owner)) do own = own or propString(sc, "CharacterHardcodedName") end
+                end
+                if own == "" or own == "None" then own = nil end
+                out[#out + 1] = string.format("A\t%d\t%s\t%s\t%s\t%s\n", nA, fullPath(owner) or "?",
+                    cls and pkgPath(cls) or "?", TRACE.skinBase(owner), own or "-")
+            end
+            nC = nC + 1
+            out[#out + 1] = string.format("C\t%d\t%s\t%s\n", ids[at], name, TRACE.gameMesh(c, p))
+        end
+    end
+    if nC == 0 then return end
+    if TRACE.sceneN == 0 then
+        os.remove(modDir .. "scenes_previous.txt")
+        os.rename(modDir .. "scenes.txt", modDir .. "scenes_previous.txt")
+    end
+    local f = io.open(modDir .. "scenes.txt", TRACE.sceneN == 0 and "w" or "a")
+    if not f then return end
+    TRACE.sceneN = TRACE.sceneN + 1
+    f:write(string.format("# %d %s %s (%s) %s\n", TRACE.sceneN, os.date("%Y-%m-%d %H:%M:%S"), TRACE.mapName or "?", why,
+        REC.build or ""), table.concat(out))
+    f:close()
+    live("scene recorded: %d (%s, %s): %d bodies of %d actors in %d ms", TRACE.sceneN, TRACE.mapName or "?", why, nC, nA,
+        math.floor((os.clock() - t0) * 1000 + 0.5))
+end
+TRACE.battleScene = function()                  -- the loop asks about once a second
+    if not TRACE.battleAt or os.clock() - TRACE.battleAt < 10 or TRACE.busy() then return end
+    TRACE.battleAt = nil
+    if B.mode() ~= "off" then TRACE.recordScene("battle") end
 end
 
 -- --------------------------------------------------------------------------- diagnostics
@@ -3415,7 +3520,7 @@ end
 -- --------------------------------------------------------------------------- selection UI
 
 local function variantIndex(slot)
-    local vid = selection[slot.id]
+    local vid = (TRACE.test and TRACE.test.sel or selection)[slot.id]      -- the player's pick, also in a self-test
     for i, v in ipairs(slot.variants) do if v.id == vid then return i end end
     return 0
 end
@@ -4294,21 +4399,24 @@ bind(KEYS.prevSlot, function()
     log(describe(currentSlot))
 end)
 bind(KEYS.nextVariant, function()
-    if SETTINGS.legacy_keys and SLOTS[currentSlot] then setVariant(currentSlot, variantIndex(SLOTS[currentSlot]) + 1) end
+    if SETTINGS.legacy_keys and SLOTS[currentSlot] then TRACE.byHand(setVariant)(currentSlot, variantIndex(SLOTS[currentSlot]) + 1) end
 end)
 bind(KEYS.prevVariant, function()
-    if SETTINGS.legacy_keys and SLOTS[currentSlot] then setVariant(currentSlot, variantIndex(SLOTS[currentSlot]) - 1) end
+    if SETTINGS.legacy_keys and SLOTS[currentSlot] then TRACE.byHand(setVariant)(currentSlot, variantIndex(SLOTS[currentSlot]) - 1) end
 end)
 end
-bind(KEYS.reload, reload)
+bind(KEYS.reload, function() TRACE.byHand(reload)() end)
 bind(KEYS.apply, function() applyAll() end)
-bind(KEYS.dump, function() dump() report() end)   -- dump.txt + report.txt
+bind(KEYS.dump, function() TRACE.recordScene("Ctrl+F9") dump() report() end)   -- dump.txt + report.txt
 
 local function onConsole(_, params)
     local a, b = params[1], params[2]
     onGT(function()
         live("console: wardrobe %s %s", tostring(a or ""), tostring(b or ""))
+        if a == "reload" or tonumber(a) then TRACE.testAbort("something was changed by hand") end
         if a == nil then listAll()
+        elseif a == "test" then TRACE.testStart(b)
+        elseif a == "scene" then TRACE.recordScene("asked for")
         elseif a == "menu" then
             if MENU.toggle then MENU.toggle() else log("menu not available (see the log above)") end
         elseif a == "dump" then dump()
@@ -4331,10 +4439,225 @@ local function onConsole(_, params)
     return true
 end
 
+-- The self-test: every option that is installed, one after another, on the characters that are here (console
+-- "wardrobe test", commands.txt "test", Settings > Self-test; the same again stops it). For each: do all
+-- bodies of its characters show it, does its mesh show at all, did anything report a failure. Then
+-- everything off: is every body back on what it wore before the first option? Then the player's own picks
+-- again: is every body as it was at the start? One line each in the live log and in selftest.txt.
+-- Nothing is saved while it runs (it never calls saveSelection, and FILES.hold stops saveSettings, which
+-- Auto Wear calls): after a crash in the middle, selection.txt and settings.txt still hold the player's
+-- picks, and the live log's last lines name the option.
+-- { mesh, mats }: its materials by name, one per slot (a dynamic instance: the material it was made from)
+TRACE.bodyLook = function(c, p)
+    local names = {}
+    pcall(function()
+        for i = 0, c:GetNumMaterials() - 1 do
+            local m = c:GetMaterial(i)
+            local base = valid(m) and (isMID(m) and m.Parent or m) or nil
+            names[#names + 1] = valid(base) and tostring(leafName(base)) or "none"
+        end
+    end)
+    return { mesh = p, mats = table.concat(names, ", ") }
+end
+TRACE.bodyMeshes = function()
+    step("self-test: what every body shows (FindAllOf)")
+    local out, n = {}, 0
+    local ok, all = pcall(FindAllOf, "SkeletalMeshComponent")
+    for _, c in ipairs(ok and type(all) == "table" and all or {}) do
+        local m = valid(c) and WEAR_COMPS[leafName(c, true) or ""] and alive(c, true) and getMesh(c, true)
+        local p = m and pkgPath(m, true)
+        local okO, owner = false, nil
+        if p then okO, owner = pcall(function() return c:GetOwner() end) end
+        if okO and alive(owner) and TRACE.partyActor(owner) then
+            local path = fullPath(c)
+            if path and path:find("PersistentLevel.", 1, true) then out[path], n = TRACE.bodyLook(c, p), n + 1 end
+        end
+    end
+    return out, n
+end
+TRACE.testSay = function(fmt, ...)
+    local s = string.format(fmt, ...)
+    live("self-test: %s", s)
+    local T = TRACE.test
+    if T then T.lines[#T.lines + 1] = s end
+end
+TRACE.testPut = function(sel, label)            -- these picks and nothing else
+    for k in pairs(AUTO_WORN) do AUTO_WORN[k] = nil end
+    AUTOWEAR_PENDING = {}
+    SETTINGS.wear, SETTINGS.auto_wear = "", true
+    selection = {}
+    for id, vid in pairs(sel) do selection[id] = vid picked(id) end
+    rebuildActive()
+    TRACE.test.t0, TRACE.test.fails = os.clock(), REC.fails or 0
+    applyAll("self-test: " .. label)
+end
+TRACE.testRestore = function()                  -- the player's picks again, as they were
+    local T = TRACE.test
+    selection, pickCounter, AUTOWEAR_PENDING = T.sel, T.counter, T.pending
+    for k in pairs(PICK) do PICK[k] = nil end
+    for k, v in pairs(T.pick) do PICK[k] = v end
+    for k in pairs(AUTO_WORN) do AUTO_WORN[k] = nil end
+    for k, v in pairs(T.autoWorn) do AUTO_WORN[k] = v end
+    SETTINGS.wear, SETTINGS.auto_wear = T.wear, T.auto
+    FILES.hold = nil
+    saveSettings()
+    rebuildActive()
+    applyAll("self-test: your own picks again")
+end
+TRACE.testDiff = function(was, now, what)
+    local n, first = 0, nil
+    if TRACE.test.stuck then                    -- looked at too early: a comparison would say nothing
+        TRACE.test.bad, TRACE.test.stuck = TRACE.test.bad + 1, nil
+        return TRACE.testSay("%s: PROBLEM: no pass finished within 30 s, not compared", what)
+    end
+    for path, m in pairs(was) do
+        local x = now[path]
+        local mesh = x and x.mesh:lower() ~= m.mesh:lower()
+        if x and (mesh or x.mats ~= m.mats) then
+            n = n + 1
+            local a, b = x.mesh:match("[^/]+$"), m.mesh:match("[^/]+$")
+            if a:lower() == b:lower() then a, b = x.mesh, m.mesh end      -- a mod's copy has the same name
+            first = first or string.format("%s shows %s, before %s", path:match("([^%.]+%.[^%.]+)$") or path,
+                mesh and a or "the materials " .. x.mats, mesh and b or m.mats)
+        end
+    end
+    if n > 0 then TRACE.test.bad = TRACE.test.bad + 1 end
+    TRACE.testSay("%s: %s", what, n == 0 and "every body has the mesh and materials it had before" or
+        string.format("PROBLEM: %d bodies differ (%s)", n, first))
+end
+TRACE.testJudge = function(e)                   -- what the last pass made of this option
+    local T, slot, v = TRACE.test, e.slot, e.v
+    local wrong, seen, note = {}, {}, ""
+    local chars = slot.character and { [slot.character] = true } or Wear.variantChars(v)
+    local mesh, own = false, true               -- brings a body mesh; replaces only what its mod itself adds
+    for orig, x in pairs(v.map or {}) do
+        if x[3] == "SkeletalMesh" then mesh = true end
+        if SHOWABLE[x[3]] and not MOD_ONLY[orig:lower()] then own = false end
+    end
+    for c in pairs(chars) do
+        local b = TRACE.bodies and TRACE.bodies[c]
+        if b then
+            if mesh and Wear.asSkin(v, c) then note = ", as the skin under what is worn"
+            elseif mesh then
+                seen[#seen + 1] = string.format("on %d of %s's %d bodies", b.mine or 0, c, b.n)
+                if (b.mine or 0) < b.ok then note = ", the other bodies wear nothing it is for" end
+            else seen[#seen + 1] = c .. " is here" end
+            if b.ok < b.n then
+                wrong[#wrong + 1] = string.format("%d of %s's %d bodies don't show it: %s", b.n - b.ok, c, b.n,
+                    table.concat(b.miss, ", ", 1, math.min(#b.miss, 3)))
+            end
+        end
+    end
+    table.sort(seen)
+    table.sort(wrong)
+    local f = (REC.fails or 0) - T.fails
+    if f > 0 then wrong[#wrong + 1] = f .. " failure(s) reported since the option before was taken off, see live_log.txt" end
+    if T.stuck then wrong[#wrong + 1] = "no pass finished within 30 s" end
+    local s = SHOWN[slot.id]
+    local ms = math.floor((os.clock() - T.t0) * 1000 + 0.5)
+    local kind
+    if #wrong > 0 then kind, T.bad = "PROBLEM: " .. table.concat(wrong, "; "), T.bad + 1
+    elseif not s or s.shown == 0 then
+        kind, T.idle = own and "not tested: it only changes another option of its mod" or
+            "not shown here (nobody here wears what it is for)", T.idle + 1
+    else kind, T.good = "ok" .. note, T.good + 1 end
+    TRACE.testSay("%d/%d %s = %s: %s (%s%s, %d ms)", T.i, #T.list, slot.label, v.label, kind,
+        #seen > 0 and table.concat(seen, ", ") or "no body of its character counted",
+        s and string.format(", %d/%d assets", s.shown, s.total) or "", ms)
+end
+TRACE.testWrite = function(how)
+    local T = TRACE.test
+    log("self-test %s: %d of %d option(s) tried: %d ok, %d problem(s), %d not shown here; %d s", how, T.good + T.idle + T.optBad,
+        #T.list, T.good, T.bad, T.idle, os.time() - T.began)
+    local f = io.open(modDir .. "selftest.txt", "w")
+    if not f then return end
+    f:write(string.format("E33 Wardrobe self-test %s, %s, %s, map %s\n%d option(s): %d ok, %d problem(s), %d not shown here\n\n",
+        os.date("%Y-%m-%d %H:%M:%S"), REC.build or "?", how, TRACE.mapName or "?", #T.list, T.good, T.bad, T.idle))
+    for pass = 1, 2 do                          -- problems first
+        for _, s in ipairs(T.lines) do if (s:find("PROBLEM", 1, true) ~= nil) == (pass == 1) then f:write(s, "\n") end end
+        if pass == 1 then f:write("\n") end
+    end
+    f:close()
+end
+TRACE.testAbort = function(why)
+    if not TRACE.test then return end
+    if TRACE.test.stage ~= "back" then TRACE.testRestore() end
+    TRACE.testWrite("stopped (" .. why .. ")")
+    TRACE.test = nil
+end
+TRACE.testNext = function()
+    local T = TRACE.test
+    T.i, T.stuck = T.i + 1, nil
+    local e = T.list[T.i]
+    if e then
+        live("self-test: trying %d/%d %s = %s", T.i, #T.list, e.slot.label, e.v.label)
+        return TRACE.testPut({ [e.slot.id] = e.v.id }, e.slot.label .. " = " .. e.v.label)
+    end
+    T.i, T.stage = #T.list, "off"
+    TRACE.testPut({}, "all off")
+end
+TRACE.testTick = function()                     -- every loop tick while it runs
+    local T = TRACE.test
+    if TRACE.sceneStart then return TRACE.testAbort(TRACE.sceneStart .. " began") end
+    if PASS.due or PASS.job or PASS.queued then
+        if os.clock() - T.t0 < 30 then return end
+        T.stuck = true
+    end
+    if T.stage == "first" then
+        local n
+        T.own, n = TRACE.bodyMeshes()
+        if n == 0 then return TRACE.testAbort("no party character here") end
+        if T.stuck then return TRACE.testAbort("the game was busy for 30 s") end
+        T.stage = "options"
+        TRACE.testNext()
+    elseif T.stage == "options" then
+        local bad = T.bad
+        TRACE.testJudge(T.list[T.i])
+        T.optBad = T.optBad + (T.bad - bad)
+        TRACE.testNext()
+    elseif T.stage == "off" then
+        TRACE.testDiff(T.own, TRACE.bodyMeshes(), "all off again")
+        T.stage = "back"
+        TRACE.testRestore()
+        T.t0 = os.clock()                       -- (T.stuck is off again: testDiff)
+    else
+        TRACE.testDiff(T.user, TRACE.bodyMeshes(), "your own picks again")
+        TRACE.testWrite("finished")
+        TRACE.test = nil
+    end
+end
+TRACE.testStart = function(who)                 -- who: one character only
+    if TRACE.test then return TRACE.testAbort("asked to") end
+    if PASS.due or PASS.job or PASS.queued or TRACE.busy() then log("self-test: the game is busy, try again in a moment") return end
+    who = normChar(who)
+    local list = {}
+    for _, slot in ipairs(SLOTS) do
+        if not isTechnical(slot) and (not who or slot.character == who) then
+            for _, v in ipairs(slot.variants) do list[#list + 1] = { slot = slot, v = v } end
+        end
+    end
+    if #list == 0 then log("self-test: no option to try") return end
+    local pick, worn = {}, {}
+    for k, v in pairs(PICK) do pick[k] = v end
+    for k, v in pairs(AUTO_WORN) do worn[k] = v end
+    TRACE.test = { list = list, i = 0, stage = "first", good = 0, bad = 0, idle = 0, optBad = 0, lines = {}, began = os.time(),
+                   sel = copySel(selection), pick = pick, counter = pickCounter, autoWorn = worn, wear = SETTINGS.wear,
+                   auto = SETTINGS.auto_wear, pending = AUTOWEAR_PENDING, user = TRACE.bodyMeshes() }
+    FILES.hold, TRACE.sceneStart = true, nil
+    log("self-test: %d option(s) on the characters here; your own picks come back at the end", #list)
+    TRACE.testPut({}, "all off")
+end
+TRACE.byHand = function(f)                      -- the player changes something meanwhile: that ends it first
+    return function(...)
+        TRACE.testAbort("something was changed by hand")
+        return f(...)
+    end
+end
+
 -- commands.txt next to the mod: read about once a second, every line run on the game thread, then
 -- the file is removed (for a script or a developer driving the mod while the game runs; each line
 -- is logged as "command: ..."). A line is what the console's "wardrobe" command takes ("dump",
--- "report", "fix", "apply", "reload", "<slot> <variant>|off", "clean on|off"), or:
+-- "report", "fix", "apply", "reload", "test", "scene", "<slot> <variant>|off", "clean on|off"), or:
 --   pick <slot id> | <variant id or off>     wear <slot id> | on|off     set <setting> <value>
 -- (slot and variant ids hold spaces: " | " separates the arguments of pick and wear)
 TRACE.commands = function()
@@ -4361,6 +4684,7 @@ TRACE.commands = function()
             live("command not run: the line is %d characters long (at most 4000)", #line)
         elseif a and not a:find("^#") then
             live("command: %s", line)
+            if a == "pick" or a == "wear" or a == "set" then TRACE.testAbort("something was changed by hand") end
             if a == "pick" and b then
                 local done = false
                 for si, slot in ipairs(SLOTS) do
@@ -5267,7 +5591,12 @@ local function registerHooks()
     SPAWN.hookComponent()
     -- After a level loads, one full pass also reaches actors that aren't skin actors (world / menu
     -- pawns showing a replaced base body), and learns their classes for the BeginPlay hook.
-    pcall(RegisterLoadMapPreHook, function() if Clean.forget then Clean.forget() end end)
+    pcall(RegisterLoadMapPreHook, function()
+        -- a crash while a map loads (PC 25 Dec) left nothing in the log about it. Its name isn't read here:
+        -- the "map loaded" line gives it, and scripts/analyze_dump.py finds it in a crash dump
+        live("map loading: leaving %s", TRACE.mapName or "?")
+        if Clean.forget then Clean.forget() end
+    end)
     -- A new map, from either hook (whichever fires first; the other is ignored for 5 s). With
     -- UE4SS-settings.ini HookLoadMap = 0 (PC: one crash came from inside the engine's LoadMap,
     -- called through UE4SS's LoadMap hook) InitGameState still tells the mod.
@@ -5277,6 +5606,9 @@ local function registerHooks()
         -- that in the map-load pass): give the game 6 s instead of 3 to finish loading
         local wait = (os.clock() - (SPAWN.mapAt or -100) < 30) and 6000 or 3000
         SPAWN.mapAt = os.clock()
+        TRACE.testAbort("another map loaded")
+        TRACE.mapName = wname
+        TRACE.sceneDue, TRACE.battleAt = wname ~= "Level_MainMenu", nil
         live("map loaded: %s%s", tostring(wname or "?"), via and (" (" .. via .. ")") or "")
         -- new skins are left to the map-load pass
         SPAWN.quietUntil = loopTicks + math.ceil(wait / TICK_MS)
@@ -5404,6 +5736,8 @@ local function loopBody()
     if SETTINGS.clean and loopTicks % 20 == 0 then onGT(Clean.keep) end
     if SETTINGS.auto_apply and loopTicks % 40 == 0 then onGT(SPAWN.watch) end
     if loopTicks % 20 == 7 then onGT(TRACE.commands) end
+    if TRACE.battleAt and loopTicks % 20 == 13 then onGT(TRACE.battleScene) end
+    if TRACE.test then onGT(TRACE.testTick) end
     TRACE.lastTick = os.clock()
     TRACE.tickMs = (TRACE.lastTick - tickT0) * 1000
     if TRACE.tickMs >= 150 then
@@ -5554,10 +5888,14 @@ local API = {
     keys = KEYS, bind = bind, lastApplied = function() return PASS.last end,
     slots = function() return SLOTS end,
     variantIndex = variantIndex,
-    selection = function() return copySel(selection) end,
-    setVariant = setVariant, setSelection = setSelection, undo = undo,
+    selection = function() return copySel(TRACE.test and TRACE.test.sel or selection) end,
+    setVariant = TRACE.byHand(setVariant), setSelection = TRACE.byHand(setSelection), undo = TRACE.byHand(undo),
+    -- the self-test: test() starts or stops it; testing() is "12/104" while it runs, else nil
+    test = function() inGame(function() TRACE.testStart() end) end,
+    stopTest = function() TRACE.testAbort("a menu button was pressed") end,
+    testing = function() local T = TRACE.test return T and string.format("%d/%d", T.i, #T.list) or nil end,
     canUndo = function() return #HISTORY > 0 end,
-    applyAll = applyAll, reload = reload, dump = dump,
+    applyAll = applyAll, reload = TRACE.byHand(reload), dump = dump,
     loadPresets = loadPresets, savePresets = savePresets,
     favorites = function() return Fav.list end, saveFavorites = Fav.save,
     rebuildActive = rebuildActive,
@@ -5609,6 +5947,7 @@ local API = {
             and Wear.asSkin(v, c)
     end,
     setWear = function(id, on)
+        TRACE.testAbort("something was changed by hand")
         AUTOWEAR_PENDING[id] = nil                  -- the player decided
         setWearFlag(id, on)
     end,

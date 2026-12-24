@@ -109,6 +109,9 @@ crowded rows, cut text and highlights, not for exact pixels.
   - `test_lua_coverage.py`: pawns that aren't skin actors, Wear, the recorder, reports, settings.
   - `test_lua_game_list.py`: every outfit and character of the game (`game_bodies.json`, names only)
     against the rules for whose body it is.
+  - `test_lua_scenes.py`: recorded maps of the real game (`game_scenes.txt`, names only): everybody in
+    them, dressed, counted and undressed. Give it a `scenes.txt` from the game to play that instead.
+  - `test_lua_selftest.py`: the in-game self-test, on the recorded camp.
   - `test_lua_outfit_whole.py`: outfit mods applying as a whole, Auto Wear, barefoot variants,
     empty textures and empty material slots on worn meshes, Fix look.
   - `test_lua_clean.py`: Clean, including object address reuse and level changes.

@@ -1352,17 +1352,28 @@ local function settingRows(rows)
             .. "from turning the camera.",
         b = { btn("Cursor", toggle("cursor", "Show mouse cursor", reapplyInput), true, S.cursor),
               btn("Camera", toggle("block_look", "Freeze camera while open", reapplyInput), true, S.block_look) } }
-    rows[#rows + 1] = { label = "Test: game dresses (B)", value = tostring(S.b_swap or "off"):upper(), vauto = true,
-        vc = (S.b_swap or "off") == "off" and C.dim or C.accent,
+    local running = W.testing()                 -- "12/104" while the self-test runs
+    -- (one row for both: the page is full, a row more would push the last one, with Reload and Report, off it)
+    rows[#rows + 1] = { label = "Test: game dresses (B) / self-test", vauto = true,
+        value = tostring(S.b_swap or "off"):upper() .. " / " .. (running or "OFF"),
+        vc = (S.b_swap or "off") == "off" and not running and C.dim or C.accent,
         help = "A test for a new way of switching (experimental): off = as before; param = the game's own "
             .. "dressing call is given the picked outfit's Blueprint. Only outfits that bring their own skin "
-            .. "Blueprint; with Wear on, whatever the character wears. Then press Fix look.",
+            .. "Blueprint; with Wear on, whatever the character wears. Then press Fix look. "
+            .. "Self-test: tries every installed option on the characters here (best at camp, a few minutes) and writes "
+            .. "selftest.txt next to the mod. Your picks come back at the end; any button but the tabs stops it.",
         b = { btn("Switch", function()
                   local nxt = { off = "param", param = "off" }
                   S.b_swap = nxt[S.b_swap or "off"] or "off"
                   W.saveSettings()
                   say("Test: game dresses (B): %s", S.b_swap)
-              end) } }
+              end),
+              btn(running and "Stop test" or "Self-test", function()
+                  if running then say("self-test stopped") return end      -- (press stopped it)
+                  W.test()
+                  say(W.testing() and "self-test started: the result goes to selftest.txt"
+                      or "the self-test can't start now (the game is busy, or nothing to try): try again in a moment")
+              end, true, running ~= nil) } }
     row("ui_input", "UI input mode (try if clicks fail)",
         "Switch the game to game+UI input while open; can help clicking. Other mods saw trouble with input modes in cutscenes.",
         reapplyInput)
@@ -1650,6 +1661,8 @@ local function press(spec, how)
     W.live("menu %s: [%s] %s%s -> '%s'%s", how or "press", st.view, row.label or "", row.value and (" (" .. row.value .. ")") or "",
         spec.t, spec.on and "" or " (disabled)")
     if not spec.on then say("%s: %s", spec.t, spec.why or "not available right now") return end
+    -- picks, presets, settings: any of them is meant for the player's own, not for the self-test's
+    if W.testing() and not spec.tab and not spec.keep then W.stopTest() end
     local ok, err = pcall(spec.fn)
     if not ok then
         say("error: %s", tostring(err))

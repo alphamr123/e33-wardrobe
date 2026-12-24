@@ -31,7 +31,8 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MOD_FILES = ('live_log.txt', 'live_log_previous.txt', 'settings.txt', 'selection.txt', 'report.txt', 'dump.txt')
+MOD_FILES = ('live_log.txt', 'live_log_previous.txt', 'settings.txt', 'selection.txt', 'report.txt', 'dump.txt',
+             'scenes.txt', 'selftest.txt')
 
 
 def default_win64():

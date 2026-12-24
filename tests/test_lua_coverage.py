@@ -374,6 +374,26 @@ def main():
     check('  an enemy showing the same mesh is left alone', mesh(enemy) == ALICIA, mesh(enemy))
     check('  and so is a part that isn\'t a body', mesh(prop) == ALICIA, mesh(prop))
     check('  and so is an NPC whose Blueprint is kept with the party\'s', mesh(npc) == ALICIA, mesh(npc))
+    # PC 25 Dec, world map: "not dressed: Maelle 9 of 10 bodies: BP_Maelle_Battle_0 (not looked at), ...
+    # ExpiredSpawnable_24": copies kept inside cutscene assets, not characters in the map
+    left = L.eval('''function(classPath, name)
+      local b = aliciaActor(classPath, "CharacterMesh0")
+      local a = b._f.GetOwner()
+      a._path = "/Game/Levels/Lumiere/IWS_Lumiere_3_Fountain.IWS_Lumiere_3_Fountain:MovieScene_0." .. name
+      b._path = a._path .. ".CharacterMesh0"
+      a._f.K2_GetComponentsByClass = function() return TArray({}) end      -- never registered: a pass finds no parts
+      return b
+    end''')
+    left('/Game/Characters/Heros/BP_Maelle_Battle', 'BP_Maelle_Battle_0')
+    left('/Game/Characters/Heros/BP_Maelle_Battle', 'ExpiredSpawnable_24')
+    W.applyAll(); G.settle()
+    b = W.bodies('Maelle')
+    cmd(None, t(['dump']))
+    un = open(os.path.join(mod, 'dump.txt'), encoding='utf-8').read().split('BODIES')[1].split('WARDROBE CHECK')[0]
+    check('25 Dec world map: copies kept inside a cutscene asset are not counted, nor listed in dump.txt',
+          b.ok == 3 and b.n == 3 and 'Maelle 3/3' in last('  bodies: ') and 'ExpiredSpawnable' not in un
+          and 'BP_Enemy_Alicia_C_1' in un, (b.ok, b.n, last('not dressed: '), un[:300]))
+    L.execute('table.remove(COMPS); table.remove(COMPS)')
     L.eval('function(b) b._mesh = get("%s") end' % ALICIA)(camp)
     # the count reads what the bodies show, so one the game changed after the pass is seen as such
     W.recount(True)

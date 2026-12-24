@@ -105,6 +105,7 @@ Written by `scripts/gen_index.py` from the code. Do not edit by hand: run `pytho
 | File | What it is |
 |---|---|
 | `tests/game_bodies.json` | Data. |
+| `tests/game_scenes.txt` | 1 2026-12-25 03:08:00 Level_Camp_Main (camp, from dump.txt) build c677da5a5b64 |
 | `tests/make_fake_library.py` | Build a fake library with the folder layout of the multi-variant mod in tools/rules (dummy paks, valid tiny .utoc) |
 | `tests/render_menu.py` | Render the in-game menu to PNG files, to look at layout changes without the game (needs lupa and a Chromium; see docs/DEVELOPMENT.md) |
 | `tests/run_suites.py` | Run every test suite: python tests/run_suites.py (or: pytest) |
@@ -123,6 +124,8 @@ Written by `scripts/gen_index.py` from the code. Do not edit by hand: run `pytho
 | `tests/test_lua_mock_real.py` | Stricter variant of test_lua_mock.py: the mock follows RE-UE4SS source behaviour |
 | `tests/test_lua_outfit_whole.py` | Outfit mods apply as a whole, and Auto Wear (needs lupa) |
 | `tests/test_lua_redesign.py` | The redesign-B probe in main.lua: reading the outfit the game asks for, coverage of new skins, the variants' own Blueprints, and the two swap tests … |
+| `tests/test_lua_scenes.py` | Recorded scenes of the real game, played against main.lua (needs lupa) |
+| `tests/test_lua_selftest.py` | The mod's in-game self-test (console "wardrobe test"), run on the recorded camp of game_scenes.txt (needs lupa) |
 | `tests/test_lua_switching.py` | Live-switching material regressions (needs lupa) |
 | `tests/test_mixer.py` | Scenario tests for e33_mixer on a fake library (run: python -I tests/test_mixer.py) |
 | `tests/test_previews.py` | Preview tests: swatches from real cooked textures, saved looks, screenshot serving, VT tiles |

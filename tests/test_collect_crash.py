@@ -491,6 +491,17 @@ def analyze_dump_checks(check, tmp):
     check('  the Windows build is printed with a note that system-call numbers are per build',
           'Windows build 19045' in out and 'per Windows build' in out, out[-900:])
     check('  and UE4SS.dll\'s CodeView GUID and age from the dump', f'CodeView {guid_text} age 22' in out, out[-900:])
+    check('  a dump that names no map: nothing is said about one', 'maps named' not in out, out[-900:])
+    travel = os.path.join(d, 'travel.dmp')
+    shutil.copy(crash, travel)
+    with open(travel, 'ab') as f:                          # 25 Dec: what lay in that dump's memory
+        zone = '/Game/Levels/SmallLevels/AncientSanctuary/SmallLevel_AS_Zone_01'
+        for s in ('/Game/Levels/WorldMap/Level_WorldMap_Main_V2', zone, zone + '?Name=Player', '/Game/DmgModLoader/DMG'):
+            f.write(b'\0\0' + s.encode('utf-16-le') + b'\0\0')
+    rc, out = run(travel)
+    check('a crash while a map was being opened: the map is named, the most frequent first, without its options',
+          rc == 0 and f'maps named in the dump' in out and f': {zone} (2x), /Game/Levels/WorldMap/Level_WorldMap_Main_V2 (1x)\n'
+          in out and 'DmgModLoader' not in out, out[:900])
     rc, out = run(hang)
     check('a dump without an Exception stream (ProcDump of a running game): the old scan, and it says why',
           rc == 0 and 'no Exception stream' in out and 'no exception record on any thread' in out, out[-900:])

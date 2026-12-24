@@ -695,6 +695,65 @@ def main():
     check('a stepper stops at its minimum and its "-" button is disabled', 'slideshow_s = 1' in settings() and not b.enabled,
           settings())
 
+    # ---- the self-test, and the menu used while it runs (review of 25 Dec: "All off" kept the option being
+    # tried and lost the player's picks; saving a preset stored that option)
+    L.eval("""function(b, a)
+      a._path = "/Game/Map.Map:PersistentLevel.BP_CharacterSkin_LuneOutfit_Chic_C_1"
+      b._path = a._path .. ".Body"
+      REAL_OWNER = b._f.GetOwner
+      b._f.GetOwner = function() return a end
+      REAL_FAO = FindAllOf
+      FindAllOf = function(n) if n == "SkeletalMeshComponent" then return { b } end return REAL_FAO(n) end
+    end""")(body, _actor)
+    click('Outfits')
+    click('Lune')
+    L.globals().CMDS['wardrobe'](None, L.table_from(['1', '2']))
+    L.globals().CMDS['wardrobe'](None, L.table_from(['2', '1']))
+    G.runLoops(4)
+    mine = sel()
+
+    def running():
+        return any(b.cap == 'Stop test' for b in G.screen().values())
+
+    def begin():
+        click('Settings')
+        click('Self-test')
+        G.runLoops(3)
+        click('Settings')                        # a tab: it goes on
+        return running()
+    check('the self-test starts from Settings, shows as running, and a tab does not stop it', len(mine) >= 2 and begin(),
+          (mine, screen_text()[-300:]))
+    click('Stop test')
+    G.runLoops(4)
+    check('  Stop test stops it; the picks are the player\'s', not running() and G.findBtn('Self-test') is not None
+          and sel() == mine and 'self-test stopped' in screen_text(), (sel(), mine))
+    ran = begin()
+    click('Presets')
+    click('Save', 'Preset 5')
+    G.runLoops(4)
+    saved = {}
+    for line in open(os.path.join(mod, 'presets.txt'), encoding='utf-8'):
+        i, k, v = line.rstrip('\n').split('\t')
+        if i == '5' and k:
+            saved[k] = v
+    check('a preset saved while it runs holds the player\'s picks, not the option being tried', ran and saved == mine
+          and sel() == mine, (ran, saved, mine))
+    ran = begin()
+    click('Outfits')
+    click('Sciel -')
+    click('All off')
+    G.runLoops(4)
+    left = {k: v for k, v in mine.items() if 'Sciel' not in k}
+    check('"All off" for Sciel while it runs: hers go, the others stay, on disk too', ran and left and sel() == left, (ran, sel(), left))
+    ran = begin()
+    was = 'auto_wear = true' in settings()
+    click('Auto Wear', 'Auto Wear /')
+    G.runLoops(2)
+    check('a setting switched while it runs stays switched', ran and ('auto_wear = true' in settings()) != was, settings())
+    click('Auto Wear', 'Auto Wear /')
+    L.execute('FindAllOf = REAL_FAO')
+    L.eval('function(b) b._f.GetOwner = REAL_OWNER end')(body)
+
     # ---- close
     click('Close')
     check('Close hides the menu and restores cursor / look', not G.menuShown() and G.PC.bShowMouseCursor is False

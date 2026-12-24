@@ -114,7 +114,7 @@ In-game menu:
   more.
 - A worn outfit is now also put on a party character whose game outfit keeps its mesh outside the
   heroes' folder. Maelle's Alicia outfit uses an enemy's mesh, so after a map load her camp copies
-  kept it, and Fix look changed nothing (24 Dec). Tested in the mock only.
+  kept it, and Fix look changed nothing (24 Dec). Confirmed in game on 25 Dec (9 of 9 bodies at camp).
 - The rules that tell whose body an actor is were checked against the game's own list: 101 outfits and
   204 character Blueprints, read from its files. Alicia is the only party outfit with its mesh elsewhere.
   Two mistakes came out and are fixed: battle Verso in the Mirror outfit was taken for Gustave (that
@@ -125,7 +125,19 @@ In-game menu:
   picked. On 24 Dec they said "worn, 1/1" while nine of ten Maelles at camp were undressed: only the
   body the pass had looked at was counted. The menu shows "only on 1 of 10 Maelle bodies", the live log
   gets "bodies:" and "not dressed:" lines with the reason for each, and dump.txt a BODIES section that
-  also lists every body the pass didn't look at. Tested in the mock only.
+  also lists every body the pass didn't look at. At camp it was right in game (25 Dec: 28 of 28). On the
+  world map it also counted copies kept inside cutscene assets ("Maelle 1 of 10"): those are left out
+  now, tested in the mock only.
+- New: a self-test (Settings > Self-test, or `wardrobe test`). It tries every installed option on the
+  characters who are there, says on how many of their bodies it shows and which that should show it don't, and
+  writes selftest.txt; your own picks come back at the end. Tested in the mock only.
+- New: the mod can record who is in a map and what the game put on them (scenes.txt, names only), and
+  tests/test_lua_scenes.py plays such recordings against a new build. The camp of 25 Dec and a world map are in the
+  repository.
+- A worn option whose mesh can't be loaded (its mod's file is gone) read "1/1" and "worn" in the menu and the log.
+  It reads 0/1 now, and the log says "its mesh could not be loaded". Found by the self-test in the mock.
+- live_log.txt says when the game starts opening another map ("map loading:"), and scripts/analyze_dump.py names the
+  map in a crash dump. On 25 Dec the game crashed while a region was opening, and no log said so.
 - A skin mod picked while nothing is worn now also reaches camp and menu copies in an outfit no
   installed mod replaces; the menu said "on, 1/1" while they kept the game's skin. Seen in the mock.
 - Fix look asks only party characters to dress again. In battle it also asked enemies (three of "7 of 9
