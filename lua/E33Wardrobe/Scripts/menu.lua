@@ -285,6 +285,8 @@ end
 
 -- Why a selected variant shows nothing, in words.
 local function whyUnused(slot)
+    local lost = W.lost and W.lost(slot) or 0
+    if lost > 0 then return string.format("%d of its files could not be loaded: install the mod again", lost) end
     local char = charOf(slot) or (W.loadedChars and W.loadedChars()[1])
     local worn, under = wornName(char)
     if not char then return "no character is loaded here" end

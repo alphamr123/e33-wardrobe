@@ -864,6 +864,27 @@ TRACE.checkLookup = function(pkg, obj, try)
             obj, yes and "found" or "not found", no and "found" or "not found")
     end
 end
+-- A mod's file is gone: the options that bring it don't show it. wanted() counted them when it asked for it: a
+-- colour whose texture is missing read "1/1" (self-test's mock, 25 Dec; the same for a worn mesh, see below).
+TRACE.notApplied = function(pkg)
+    local orig = TO_ORIGINAL[pkg:lower()]
+    local t = orig and APPLIED[orig:lower()]
+    if not t then return end
+    for _, slot in ipairs(SLOTS) do
+        for _, v in ipairs(slot.variants or {}) do
+            local e = t[v.id] and v.map[orig]
+            if e and e[1]:lower() == pkg:lower() then t[v.id] = nil end
+        end
+    end
+end
+TRACE.lost = function(v)                        -- how many files of an option that would show couldn't be loaded
+    local n = 0
+    if next(FAILED) == nil then return n end
+    for _, e in pairs(v.map or {}) do
+        if e[3] ~= "PhysicsAsset" and FAILED[e[1] .. "." .. tostring(e[2])] then n = n + 1 end
+    end
+    return n
+end
 local function loadObj(pkg, obj)
     local full = pkg .. "." .. obj
     if not TO_ORIGINAL[pkg:lower()] then
@@ -900,6 +921,7 @@ local function loadObj(pkg, obj)
     if o then return o end
     FAILED[full] = true
     log("could not load %s", full)
+    TRACE.notApplied(pkg)
     return nil
 end
 
@@ -1321,9 +1343,9 @@ local function wanted(active, path, objName)
     if who then PASS.saw(who, okey) end         -- this character's parts use the asset
     local a = active[okey]
     if a then
-        markApplied(okey, a.vid)
-        if a.pkg:lower() ~= key then return a.pkg, a.obj, "map" end
-        return nil
+        if a.pkg:lower() == key then markApplied(okey, a.vid) return nil end       -- on already
+        if next(FAILED) == nil or not FAILED[a.pkg .. "." .. a.obj] then markApplied(okey, a.vid) end
+        return a.pkg, a.obj, "map"
     end
     if MOD_ONLY[okey] then return nil, nil, "default" end
     if orig then return orig, objName, "orig" end
@@ -1666,7 +1688,6 @@ end
 -- own materials for the slot; `meshChanged` says the mesh was swapped in this pass.
 local function chooseMaterial(active, base, bpath, bname, meshDefault, oldDefault, meshChanged)
     if not bpath then return nil end
-    local p, o, mode = wanted(active, bpath, bname)
     if meshChanged and meshDefault then
         -- The slot showed the old mesh's own material (the game builds its instances from the
         -- mesh), or a material left over from another variant: follow the new mesh, as a
@@ -1676,10 +1697,13 @@ local function chooseMaterial(active, base, bpath, bname, meshDefault, oldDefaul
         -- one there (a barefoot variant: Hide_Material on the boots' slot). Remapping the old
         -- material instead left boot parts visible (PC). fixSlot remaps the mesh's choice.
         if (oldDefault and pkgPath(oldDefault) == bpath) or variantOwned(base, bpath) then
+            -- before wanted(): a material that goes doesn't count as shown for an option that replaces it
             if pkgPath(meshDefault) ~= bpath then return meshDefault end
-            if mode ~= "map" then return nil end      -- same material: only a variant's remap
+            local p, o, mode = wanted(active, bpath, bname)
+            return mode == "map" and loadObj(p, o) or nil      -- same material: only a variant's remap
         end
     end
+    local p, o, mode = wanted(active, bpath, bname)
     if mode == "map" then return loadObj(p, o) end
     if mode == "orig" then return loadObj(p, o) or meshDefault end
     if mode == "default" then return meshDefault end    -- mod-only material of an unselected variant
@@ -3779,8 +3803,9 @@ local function autoWear()
                         loaded = true
                         local shown = false
                         for orig, e in pairs(v.map or {}) do
+                            -- a mesh whose file is gone says nothing about the fit, and Wear couldn't show it
                             if e[3] == "SkeletalMesh" and (slot.character or charsIn(orig)[c])
-                               and appliedBy(orig:lower(), v.id) then shown = true end
+                               and (appliedBy(orig:lower(), v.id) or FAILED[e[1] .. "." .. tostring(e[2])]) then shown = true end
                         end
                         if not shown and Wear.asSkin(v, c) then
                             shown = true
@@ -4444,6 +4469,8 @@ end
 -- bodies of its characters show it, does its mesh show at all, did anything report a failure. Then
 -- everything off: is every body back on what it wore before the first option? Then the player's own picks
 -- again: is every body as it was at the start? One line each in the live log and in selftest.txt.
+-- An option that shows nothing alone (a colour of a dress nobody here wears) is tried once more on top of
+-- an outfit of its own mod (TRACE.testPartner).
 -- Nothing is saved while it runs (it never calls saveSelection, and FILES.hold stops saveSettings, which
 -- Auto Wear calls): after a crash in the middle, selection.txt and settings.txt still hold the player's
 -- picks, and the live log's last lines name the option.
@@ -4481,12 +4508,12 @@ TRACE.testSay = function(fmt, ...)
     local T = TRACE.test
     if T then T.lines[#T.lines + 1] = s end
 end
-TRACE.testPut = function(sel, label)            -- these picks and nothing else
+TRACE.testPut = function(sel, label)            -- these picks ({ slot id, option id }, in that order) and nothing else
     for k in pairs(AUTO_WORN) do AUTO_WORN[k] = nil end
     AUTOWEAR_PENDING = {}
     SETTINGS.wear, SETTINGS.auto_wear = "", true
     selection = {}
-    for id, vid in pairs(sel) do selection[id] = vid picked(id) end
+    for _, p in ipairs(sel) do selection[p[1]] = p[2] picked(p[1]) end
     rebuildActive()
     TRACE.test.t0, TRACE.test.fails = os.clock(), REC.fails or 0
     applyAll("self-test: " .. label)
@@ -4525,11 +4552,36 @@ TRACE.testDiff = function(was, now, what)
     TRACE.testSay("%s: %s", what, n == 0 and "every body has the mesh and materials it had before" or
         string.format("PROBLEM: %d bodies differ (%s)", n, first))
 end
+-- The outfit to try an option on that shows nothing alone: one of the same mod and the same group ("Lace
+-- dress: ..."; see matchGroups), with a body mesh for a character of the option who is here. The closest by
+-- name, else the first; none with a file known to be gone. nil: the option brings a body itself, or there is none.
+TRACE.testPartner = function(slot, v)
+    local function bodyFor(x, sl, c)
+        for orig, m in pairs(x.map or {}) do
+            if m[3] == "SkeletalMesh" and (sl.character == c or (not sl.character and charsIn(orig)[c])) then return true end
+        end
+        return false
+    end
+    local words, best, score = wordsOf(v.label), nil, -1
+    for c in pairs(slot.character and { [slot.character] = true } or Wear.variantChars(v)) do
+        if bodyFor(v, slot, c) then return nil end
+        for _, sl in ipairs(TRACE.bodies and TRACE.bodies[c] and SLOTS or {}) do
+            for _, x in ipairs(sl ~= slot and sl.mod == slot.mod and sl.variants or {}) do
+                if groupOf(x.label) == groupOf(v.label) and bodyFor(x, sl, c) and TRACE.lost(x) == 0 then
+                    local n = 0
+                    for w in pairs(wordsOf(x.label)) do if words[w] then n = n + 1 end end
+                    if n > score then best, score = { slot = sl, v = x }, n end
+                end
+            end
+        end
+    end
+    return best
+end
 TRACE.testJudge = function(e)                   -- what the last pass made of this option
     local T, slot, v = TRACE.test, e.slot, e.v
-    local wrong, seen, note = {}, {}, ""
+    local wrong, seen, note = {}, {}, T.with and ", on " .. T.with.v.label or ""
     local chars = slot.character and { [slot.character] = true } or Wear.variantChars(v)
-    local mesh, own = false, true               -- brings a body mesh; replaces only what its mod itself adds
+    local mesh, own, bare = false, true, false  -- brings a body mesh; replaces only what its mod itself adds; see below
     for orig, x in pairs(v.map or {}) do
         if x[3] == "SkeletalMesh" then mesh = true end
         if SHOWABLE[x[3]] and not MOD_ONLY[orig:lower()] then own = false end
@@ -4542,7 +4594,8 @@ TRACE.testJudge = function(e)                   -- what the last pass made of th
                 seen[#seen + 1] = string.format("on %d of %s's %d bodies", b.mine or 0, c, b.n)
                 if (b.mine or 0) < b.ok then note = ", the other bodies wear nothing it is for" end
             else seen[#seen + 1] = c .. " is here" end
-            if b.ok < b.n then
+            if T.with then bare = bare or b.ok < b.n        -- these bodies miss the outfit: its own line says so
+            elseif b.ok < b.n then
                 wrong[#wrong + 1] = string.format("%d of %s's %d bodies don't show it: %s", b.n - b.ok, c, b.n,
                     table.concat(b.miss, ", ", 1, math.min(#b.miss, 3)))
             end
@@ -4550,15 +4603,25 @@ TRACE.testJudge = function(e)                   -- what the last pass made of th
     end
     table.sort(seen)
     table.sort(wrong)
-    local f = (REC.fails or 0) - T.fails
+    -- by its own files, not by what was logged: a missing file is logged once, whoever asked for it first
+    local lost = TRACE.lost(v)
+    if lost > 0 then wrong[#wrong + 1] = lost .. " of its files could not be loaded" end
+    local f = T.with and 0 or (REC.fails or 0) - T.fails           -- on an outfit it may be the outfit's
     if f > 0 then wrong[#wrong + 1] = f .. " failure(s) reported since the option before was taken off, see live_log.txt" end
     if T.stuck then wrong[#wrong + 1] = "no pass finished within 30 s" end
     local s = SHOWN[slot.id]
+    if T.with and not bare and s and s.shown == 0 then     -- the outfit uses what it replaces, and shows its own
+        for k in pairs(variantKeys(v)) do
+            if PASS.used(chars, k) then wrong[#wrong + 1] = "it doesn't show on " .. T.with.v.label break end
+        end
+    end
     local ms = math.floor((os.clock() - T.t0) * 1000 + 0.5)
     local kind
     if #wrong > 0 then kind, T.bad = "PROBLEM: " .. table.concat(wrong, "; "), T.bad + 1
     elseif not s or s.shown == 0 then
-        kind, T.idle = own and "not tested: it only changes another option of its mod" or
+        kind, T.idle = bare and "not tested: " .. T.with.v.label .. " doesn't show itself" or
+            T.with and "not shown here (nor on " .. T.with.v.label .. ")" or
+            own and "not tested: it only changes another option of its mod" or
             "not shown here (nobody here wears what it is for)", T.idle + 1
     else kind, T.good = "ok" .. note, T.good + 1 end
     TRACE.testSay("%d/%d %s = %s: %s (%s%s, %d ms)", T.i, #T.list, slot.label, v.label, kind,
@@ -4587,14 +4650,28 @@ TRACE.testAbort = function(why)
 end
 TRACE.testNext = function()
     local T = TRACE.test
-    T.i, T.stuck = T.i + 1, nil
+    T.i, T.stuck, T.with = T.i + 1, nil, nil
     local e = T.list[T.i]
     if e then
         live("self-test: trying %d/%d %s = %s", T.i, #T.list, e.slot.label, e.v.label)
-        return TRACE.testPut({ [e.slot.id] = e.v.id }, e.slot.label .. " = " .. e.v.label)
+        return TRACE.testPut({ { e.slot.id, e.v.id } }, e.slot.label .. " = " .. e.v.label)
     end
     T.i, T.stage = #T.list, "off"
     TRACE.testPut({}, "all off")
+end
+TRACE.testAgain = function(e)                   -- alone it showed nothing: on an outfit of its mod? true: trying
+    local T, s = TRACE.test, SHOWN[e.slot.id]
+    if T.stuck or (s and s.shown > 0) then return false end
+    if T.with then                              -- the outfit turned out to lack a file: the next one
+        if TRACE.lost(T.with.v) == 0 or TRACE.lost(e.v) > 0 then return false end
+    elseif (REC.fails or 0) > T.fails then return false end
+    local with = TRACE.testPartner(e.slot, e.v)
+    if not with then return false end
+    T.with = with
+    live("self-test: trying %d/%d %s = %s on %s", T.i, #T.list, e.slot.label, e.v.label, T.with.v.label)
+    TRACE.testPut({ { T.with.slot.id, T.with.v.id }, { e.slot.id, e.v.id } },       -- the later pick wins
+        e.slot.label .. " = " .. e.v.label .. " on " .. T.with.v.label)
+    return true
 end
 TRACE.testTick = function()                     -- every loop tick while it runs
     local T = TRACE.test
@@ -4611,6 +4688,7 @@ TRACE.testTick = function()                     -- every loop tick while it runs
         T.stage = "options"
         TRACE.testNext()
     elseif T.stage == "options" then
+        if TRACE.testAgain(T.list[T.i]) then return end
         local bad = T.bad
         TRACE.testJudge(T.list[T.i])
         T.optBad = T.optBad + (T.bad - bad)
@@ -5926,6 +6004,10 @@ local API = {
         return out
     end,
     slotShown = function(id) return SHOWN[id] end,
+    lost = function(slot)                       -- files of its picked option that could not be loaded
+        local v = selectedVariant(slot)
+        return v and TRACE.lost(v) or 0
+    end,
     -- { n, ok }: the character's bodies in this map and how many show what is picked; nil when not
     -- known (no pass yet, or new characters since: the menu counts again when it opens)
     bodies = function(char)

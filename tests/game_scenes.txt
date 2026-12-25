@@ -196,3 +196,230 @@ A	115	/Game/Levels/Lumiere/GameActions/ACT03/Level_Sequence_Chroma_Fight/IWS_Lum
 C	115	CharacterMesh0	/Game/Characters/Enemies/HumanEnnemies/Alicia/SK_Alicia_Placeholder
 A	116	/Game/Levels/Lumiere/GameActions/ACT03/Level_Sequence_Chroma_Fight/IWS_Lumiere_3_Fountain.IWS_Lumiere_3_Fountain:MovieScene_0.ExpiredSpawnable_24	/Game/Characters/Heros/BP_Maelle_Battle	-	-
 C	116	CharacterMesh0	/Game/Characters/Enemies/HumanEnnemies/Alicia/SK_Alicia_Placeholder
+# 3 2026-12-25 04:26:34 Level_WorldMap_Main_V2 (battle) build 92513b529469
+A	1	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Petank_Alpha_C_UAID_C87F5409F1EC671F02_1891437744	/Game/Characters/Enemies/Petank/EnemyWorld/BP_EnemyWorld_Petank_Alpha	-	-
+C	1	CharacterMesh0	/Game/Characters/Enemies/Petank/SK_Petank
+A	2	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Serpenphare_C_UAID_C87F5409F1ECABFE01_1943534184	/Game/Characters/Enemies/Goblu_Ennemies/serpenphare/BP_EnemyWorld_Serpenphare	-	-
+C	2	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/serpenphare/SK_Serpenphare_UE5
+A	3	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Sprong_C_UAID_C87F5409F1ECABFE01_2018820185	/Game/Characters/Enemies/SpringMeadows/Sprong/BP_EnemyWorld_Sprong	-	-
+C	3	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Sprong/SK_Sprong_UE5_V0
+A	4	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_CharacterSkinBase_Sciel_C_2147435587	/Game/Characters/Heros/BP_CharacterSkinBase_Sciel	BP_CharacterSkinBase_C	-
+C	4	Body	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	5	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_WorldMapCharacter_C_2147435146	/Game/Gameplay/WorldMap/BP_WorldMapCharacter	-	-
+C	5	CharacterMesh0	/Game/Characters/NPCs/Esquie/SK_Esquie_UE5
+A	6	/Game/Animations/BattleTurn/SEQ_BattleTurn_Noah_ChooseItem_STATIC.SEQ_BattleTurn_Noah_ChooseItem_STATIC:MovieScene_0.BP_jRPG_Character_Battle_Base_C_0	/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Character_Battle_Base	-	-
+C	6	CharacterMesh0	/Game/Characters/Mannequins/Meshes/SKM_Quinn
+A	7	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_GameMenu_Maelle_C_2147447398	/Game/Characters/Heros/Cinematics/GameMenuChildVersions/BP_GameMenu_Maelle	BP_CineCharacter_Main_C	Maelle
+C	7	Body	/Game/Characters/Enemies/HumanEnnemies/Alicia/SK_Alicia_Placeholder
+A	8	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_GameMenu_Lune_C_2147447349	/Game/Characters/Heros/Cinematics/GameMenuChildVersions/BP_GameMenu_Lune	BP_CineCharacter_Main_C	Lune
+C	8	Body	/Game/Characters/Heros/Lune/Customization/Skin/SK_Lune_Chic_Skin
+A	9	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_GameMenu_Sciel_C_2147447326	/Game/Characters/Heros/Cinematics/GameMenuChildVersions/BP_GameMenu_Sciel	BP_CineCharacter_Main_C	Sciel
+C	9	Body	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	10	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_GameMenu_Monoco_C_2147447294	/Game/Characters/Heros/Cinematics/GameMenuChildVersions/BP_GameMenu_Monoco	BP_CineCharacter_Main_C	Monoco
+C	10	Body	/Game/Characters/Heros/Monoco/SK_Monoco_UE5
+A	11	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_GameMenu_Verso_C_2147447274	/Game/Characters/Heros/Cinematics/GameMenuChildVersions/BP_GameMenu_Verso	BP_CineCharacter_Main_C	Verso
+C	11	Body	/Game/Characters/Heros/Verso/Customization/Skin/SK_Verso_Chic_skin
+A	12	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_jRPG_Character_WorldMap_pawn_C_2147447704	/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Character_WorldMap_pawn	-	-
+C	12	Body	/Game/Characters/Heros/Lune/Customization/Skin/SK_Lune_Chic_Skin
+A	13	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/EBU8MD0O89723NY49A2HEXSG5.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Lancelier_C_UAID_C87F5409F1ECBC1902_1774264342	/Game/Characters/Enemies/SpringMeadows/Lancelier/BP_EnemyWorld_Lancelier	-	-
+C	13	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Lancelier/SK_Lancelier_UE5_V2
+A	14	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/EBU8MD0O89723NY49A2HEXSG5.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Luster_C_UAID_C87F5409F1ECAC1502_1388106895	/Game/Characters/Enemies/Goblu_Ennemies/Luster/BP_EnemyWorld_Luster	-	-
+C	14	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Luster/SK_Luster_UE5
+A	15	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/EBU8MD0O89723NY49A2HEXSG5.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_SpringMeadowElementalGrunt_C_UAID_581122C6E7A5D15302_2112870304	/Game/Characters/Enemies/SpringMeadows/Abbest/BP_EnemyWorld_SpringMeadowElementalGrunt	-	-
+C	15	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Abbest/eveque_minion_rigg
+A	16	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/4UHRBAQYSWH9A1SQ22PFK1YNX.Level_WorldMap_Main_V2:PersistentLevel.BP_NPC_Gestral_Noco_Merchant_Child_WMMerchant_C_UAID_581122C6E7A5630302_1441065105	/Game/Characters/NPCs/MerchantsNPC/BP_NPC_Gestral_Baby_Merchant	-	-
+C	16	CharacterMesh0	/Game/Characters/NPCs/Gestral/SK_Gestral_Baby_UE5
+A	17	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/8U27X74AYC8F9CLZT0GBH6XUT.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Bruler_ALPHA_C_UAID_C87F5409F1EC56FB01_1728316470	/Game/Characters/Enemies/Goblu_Ennemies/bruler/BP_EnemyWorld_Bruler_ALPHA	-	-
+C	17	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/bruler/SK_Bruler_UE5
+A	18	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/8U27X74AYC8F9CLZT0GBH6XUT.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Cruler_C_UAID_C87F5409F1ECAC1502_1380734894	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/BP_EnemyWorld_Cruler	-	-
+C	18	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/SK_Cruler_UE5
+A	19	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/8U27X74AYC8F9CLZT0GBH6XUT.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Demineur_C_UAID_C87F5409F1ECBD1902_1089673520	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/BP_EnemyWorld_Demineur	-	-
+C	19	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/SK_Demineur_UE5
+A	20	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/8U27X74AYC8F9CLZT0GBH6XUT.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Lancelier_C_UAID_C87F5409F1ECF21502_1987891229	/Game/Characters/Enemies/SpringMeadows/Lancelier/BP_EnemyWorld_Lancelier	-	-
+C	20	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Lancelier/SK_Lancelier_UE5_V2
+A	21	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/08NSQJKTK4PHQ5CNQJFU66WG0.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Bourgeon_C_UAID_C87F5409F1ECBD1902_1226624521	/Game/Characters/Enemies/Goblu_Ennemies/Bourgeon/BP_EnemyWorld_Bourgeon	-	-
+C	21	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Bourgeon/SK_Bourgeon_UE5
+A	22	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/08NSQJKTK4PHQ5CNQJFU66WG0.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Volester_C_UAID_C87F5409F1ECBC1902_1994890343	/Game/Characters/Enemies/SpringMeadows/Volester/BP_EnemyWorld_Volester	-	-
+C	22	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Volester/volester_rigg
+A	23	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/08NSQJKTK4PHQ5CNQJFU66WG0.Level_WorldMap_Main_V2:PersistentLevel.BP_jRPG_EnemyWorld_Gault_C_UAID_C87F5409F1ECAC1502_1374310893	/Game/Characters/Enemies/YellowForest/Gault/BP_jRPG_EnemyWorld_Gault	-	-
+C	23	CharacterMesh0	/Game/Characters/Enemies/YellowForest/Gault/GaultT1/ModelAndAnimBp/Gault_Rig
+A	24	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/08NSQJKTK4PHQ5CNQJFU66WG0.Level_WorldMap_Main_V2:PersistentLevel.BP_NPC_LostGestral_2_C_UAID_C87F5451AA5E1B0302_2022476000	/Game/Characters/NPCs/Gestral/NPCBlueprint/NPC/LostGestrals/BP_NPC_LostGestral_2	-	-
+C	24	CharacterMesh0	/Game/Characters/NPCs/Gestral/SK_Gestral_Baby_UE5
+A	25	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/2M2BYFOSFYOJZQ8RZEPJORLSK.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Bruler_C_UAID_C87F5409F1ECAB1502_1548603715	/Game/Characters/Enemies/Goblu_Ennemies/bruler/BP_EnemyWorld_Bruler	-	-
+C	25	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/bruler/SK_Bruler_UE5
+A	26	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/2M2BYFOSFYOJZQ8RZEPJORLSK.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Lancelier_C_UAID_C87F5409F1ECA91502_1691217195	/Game/Characters/Enemies/SpringMeadows/Lancelier/BP_EnemyWorld_Lancelier	-	-
+C	26	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Lancelier/SK_Lancelier_UE5_V2
+A	27	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/2M2BYFOSFYOJZQ8RZEPJORLSK.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Luster_C_UAID_C87F5409F1ECAB1502_1442410713	/Game/Characters/Enemies/Goblu_Ennemies/Luster/BP_EnemyWorld_Luster	-	-
+C	27	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Luster/SK_Luster_UE5
+A	28	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/2M2BYFOSFYOJZQ8RZEPJORLSK.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_SpringMeadowElementalGrunt_C_UAID_C87F5409F1ECA91502_1479178193	/Game/Characters/Enemies/SpringMeadows/Abbest/BP_EnemyWorld_SpringMeadowElementalGrunt	-	-
+C	28	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Abbest/eveque_minion_rigg
+A	29	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/2M2BYFOSFYOJZQ8RZEPJORLSK.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_SpringMeadowTank_C_UAID_C87F5409F1ECF31502_1115044406	/Game/Characters/Enemies/SpringMeadows/Portier/BP_EnemyWorld_SpringMeadowTank	-	-
+C	29	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Portier/SK_Portier_UE5
+A	30	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/2M2BYFOSFYOJZQ8RZEPJORLSK.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Volester_C_UAID_C87F5409F1ECA91502_1843218197	/Game/Characters/Enemies/SpringMeadows/Volester/BP_EnemyWorld_Volester	-	-
+C	30	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Volester/volester_rigg
+A	31	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/2YB4V4CQCTZIUXAQO0EL7OPYV.Level_WorldMap_Main_V2:PersistentLevel.BP_NPC_LostGestral_1_C_UAID_C87F5451AA5E9F1A02_1456221301	/Game/Characters/NPCs/Gestral/NPCBlueprint/NPC/LostGestrals/BP_NPC_LostGestral_1	-	-
+C	31	CharacterMesh0	/Game/Characters/NPCs/Gestral/SK_Gestral_Baby_UE5
+A	32	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/9WRLJUF6FH92S3PWQ8CVNI8WF.Level_WorldMap_Main_V2:PersistentLevel.BP_NPC_Gestral_Noco_Merchant_Child_WMMerchant_C_UAID_581122C6E7A51F0302_1712525138	/Game/Characters/NPCs/MerchantsNPC/BP_NPC_Gestral_Sumo_Merchant	-	-
+C	32	CharacterMesh0	/Game/Characters/NPCs/Gestral/SK_Gestral_Sumo_UE5
+A	33	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/BFZ0EJD2R4PXY0TSJ0INWI7KM.Level_WorldMap_Main_V2:PersistentLevel.BP_NPC_Gestral_Noco_Merchant_Child_WMMerchant_C_UAID_581122C6E7A5660302_1598892670	/Game/Characters/NPCs/MerchantsNPC/BP_NPC_Gestral_Skinny_Merchant	-	-
+C	33	CharacterMesh0	/Game/Characters/NPCs/Gestral/SK_Gestral_Skinny_UE5
+A	34	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/BJUA8U06R3S3NN977DDZCVE73.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_SpringMeadowElementalGrunt_C_UAID_C87F5409F1ECA91502_1437903192	/Game/Characters/Enemies/SpringMeadows/Abbest/BP_EnemyWorld_SpringMeadowElementalGrunt	-	-
+C	34	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Abbest/eveque_minion_rigg
+A	35	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/BJUA8U06R3S3NN977DDZCVE73.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_SpringMeadowTank_C_UAID_C87F5409F1ECA91502_1239154190	/Game/Characters/Enemies/SpringMeadows/Portier/BP_EnemyWorld_SpringMeadowTank	-	-
+C	35	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Portier/SK_Portier_UE5
+A	36	/Game/Levels/WorldMap/Level_WorldMap_Main_V2/_Generated_/BJUA8U06R3S3NN977DDZCVE73.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyWorld_Volester_C_UAID_C87F5409F1ECA91502_1838117196	/Game/Characters/Enemies/SpringMeadows/Volester/BP_EnemyWorld_Volester	-	-
+C	36	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Volester/volester_rigg
+A	37	/Game/Gameplay/EpicBattleSequence/Maelle/Attacks/SEQ_SkillMaelle_Attackx4.SEQ_SkillMaelle_Attackx4:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	37	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	38	/Game/Gameplay/EpicBattleSequence/Maelle/NotSkills/SEQ_SkillMaelle_Counter_V2.SEQ_SkillMaelle_Counter_V2:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	38	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	39	/Game/Gameplay/EpicBattleSequence/Maelle/NotSkills/SEQ_SkillMaelle_GradientCounter.SEQ_SkillMaelle_GradientCounter:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	39	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	40	/Game/Gameplay/EpicBattleSequence/Maelle/NotSkills/SEQ_SkillMaelle_RangeCounter_V1.SEQ_SkillMaelle_RangeCounter_V1:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	40	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	41	/Game/Gameplay/EpicBattleSequence/Maelle/Attacks/SEQ_SkillMaelle_Attackx1_3.SEQ_SkillMaelle_Attackx1_3:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	41	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	42	/Game/Gameplay/EpicBattleSequence/Maelle/Attacks/SEQ_SkillMaelle_Attackx1_2.SEQ_SkillMaelle_Attackx1_2:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	42	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	43	/Game/Gameplay/EpicBattleSequence/Maelle/Attacks/SEQ_SkillMaelle_Attackx1.SEQ_SkillMaelle_Attackx1:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	43	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	44	/Game/Gameplay/EpicBattleSequence/Maelle/Attacks/SEQ_SkillMaelle_Attackx3.SEQ_SkillMaelle_Attackx3:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	44	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	45	/Game/Gameplay/EpicBattleSequence/Maelle/Attacks/SEQ_SkillMaelle_Attackx2.SEQ_SkillMaelle_Attackx2:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	45	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	46	/Game/Gameplay/EpicBattleSequence/Lune/NotSkills/SEQ_Lune_Skill_RangeCounter.SEQ_Lune_Skill_RangeCounter:MovieScene_0.ExpiredSpawnable_24	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	46	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	47	/Game/Gameplay/EpicBattleSequence/Lune/NotSkills/SEQ_Lune_Attackx4.SEQ_Lune_Attackx4:MovieScene_0.ExpiredSpawnable_24	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	47	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	48	/Game/Gameplay/EpicBattleSequence/Lune/NotSkills/SEQ_Lune_Attackx2.SEQ_Lune_Attackx2:MovieScene_0.ExpiredSpawnable_24	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	48	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	49	/Game/Gameplay/EpicBattleSequence/Lune/NotSkills/SEQ_Lune_Attackx3.SEQ_Lune_Attackx3:MovieScene_0.ExpiredSpawnable_24	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	49	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	50	/Game/Gameplay/EpicBattleSequence/Lune/NotSkills/SEQ_Lune_Attackx1.SEQ_Lune_Attackx1:MovieScene_0.ExpiredSpawnable_24	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	50	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	51	/Game/Gameplay/EpicBattleSequence/Lune/NotSkills/SEQ_LuneSkill_CounterAttack_V4.SEQ_LuneSkill_CounterAttack_V4:MovieScene_0.BP_Lune_Battle_0	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	51	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	52	/Game/Gameplay/EpicBattleSequence/Lune/NotSkills/SEQ_SkillLune_GradientCounter.SEQ_SkillLune_GradientCounter:MovieScene_0.BP_Lune_Battle_0	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	52	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	53	/Game/Gameplay/EpicBattleSequence/Lune/CurrentSkills/SEQ_SkillLune_RockSlide.SEQ_SkillLune_RockSlide:MovieScene_0.ExpiredSpawnable_24	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	53	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	54	/Game/Gameplay/EpicBattleSequence/Lune/CurrentSkills/SEQ_LuneSkill_30_CripplingTsunami.SEQ_LuneSkill_30_CripplingTsunami:MovieScene_0.BP_Lune_Battle_0	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	54	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	55	/Game/Gameplay/EpicBattleSequence/Lune/CurrentSkills/SEQ_LuneSkill_ElementalTrick.SEQ_LuneSkill_ElementalTrick:MovieScene_0.BP_Lune_Battle_0	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	55	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	56	/Game/Gameplay/EpicBattleSequence/Lune/CurrentSkills/SEQ_SkillLune_Hell.SEQ_SkillLune_Hell:MovieScene_0.ExpiredSpawnable_24	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	56	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	57	/Game/Gameplay/EpicBattleSequence/Lune/CurrentSkills/SEQ_LuneSkill_TreeOfLife.SEQ_LuneSkill_TreeOfLife:MovieScene_0.BP_Lune_Battle_0	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	57	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	58	/Game/Gameplay/EpicBattleSequence/Lune/CurrentSkills/SEQ_SkillLune_Tremor.SEQ_SkillLune_Tremor:MovieScene_0.ExpiredSpawnable_24	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	58	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	59	/Game/Gameplay/EpicBattleSequence/Lune/CurrentSkills/SEQ_SkillLune_ElementalGenesis.SEQ_SkillLune_ElementalGenesis:MovieScene_0.ExpiredSpawnable_24	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	59	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	60	/Game/Gameplay/EpicBattleSequence/Lune/CurrentSkills/SEQ_SkillLune_SkyBreakAlt1.SEQ_SkillLune_SkyBreakAlt1:MovieScene_0.ExpiredSpawnable_24	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	60	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	61	/Game/Characters/Enemies/SpringMeadows/Lancelier/Sequences/SEQ_Lancelier_AttackFast.SEQ_Lancelier_AttackFast:MovieScene_0.BP_EnemyBattle_Lancelier_0	/Game/Characters/Enemies/SpringMeadows/Lancelier/BP_EnemyBattle_Lancelier	-	-
+C	61	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Lancelier/SK_Lancelier_UE5_V2
+A	62	/Game/Characters/Enemies/SpringMeadows/Lancelier/Sequences/SEQ_Lancelier_AttackSlow.SEQ_Lancelier_AttackSlow:MovieScene_0.BP_EnemyBattle_Lancelier_0	/Game/Characters/Enemies/SpringMeadows/Lancelier/BP_EnemyBattle_Lancelier	-	-
+C	62	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Lancelier/SK_Lancelier_UE5_V2
+A	63	/Game/Characters/Enemies/SpringMeadows/Lancelier/Sequences/SEQ_Lancelier_SpearCombo2.SEQ_Lancelier_SpearCombo2:MovieScene_0.BP_EnemyBattle_Lancelier_0	/Game/Characters/Enemies/SpringMeadows/Lancelier/BP_EnemyBattle_Lancelier	-	-
+C	63	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Lancelier/SK_Lancelier_UE5_V2
+A	64	/Game/Characters/Enemies/SpringMeadows/Lancelier/Sequences/SEQ_Lancelier_AttackFastThenSlow.SEQ_Lancelier_AttackFastThenSlow:MovieScene_0.BP_EnemyBattle_Lancelier_0	/Game/Characters/Enemies/SpringMeadows/Lancelier/BP_EnemyBattle_Lancelier	-	-
+C	64	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Lancelier/SK_Lancelier_UE5_V2
+A	65	/Game/Characters/Enemies/SpringMeadows/Lancelier/Sequences/SEQ_Lancelier_FeintSpearEstoc.SEQ_Lancelier_FeintSpearEstoc:MovieScene_0.BP_EnemyBattle_Lancelier_0	/Game/Characters/Enemies/SpringMeadows/Lancelier/BP_EnemyBattle_Lancelier	-	-
+C	65	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Lancelier/SK_Lancelier_UE5_V2
+A	66	/Game/Characters/Enemies/SpringMeadows/Lancelier/Sequences/SEQ_Lancelier_HollowEstoc2.SEQ_Lancelier_HollowEstoc2:MovieScene_0.BP_EnemyBattle_Lancelier_0	/Game/Characters/Enemies/SpringMeadows/Lancelier/BP_EnemyBattle_Lancelier	-	-
+C	66	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Lancelier/SK_Lancelier_UE5_V2
+A	67	/Game/Characters/Enemies/SpringMeadows/Lancelier/Sequences/SEQ_Lancelier_HollowEstoc1.SEQ_Lancelier_HollowEstoc1:MovieScene_0.BP_EnemyBattle_Lancelier_0	/Game/Characters/Enemies/SpringMeadows/Lancelier/BP_EnemyBattle_Lancelier	-	-
+C	67	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Lancelier/SK_Lancelier_UE5_V2
+A	68	/Game/Characters/Enemies/SpringMeadows/Lancelier/Sequences/SEQ_Lancelier_SpearCombo.SEQ_Lancelier_SpearCombo:MovieScene_0.BP_EnemyBattle_Lancelier_0	/Game/Characters/Enemies/SpringMeadows/Lancelier/BP_EnemyBattle_Lancelier	-	-
+C	68	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Lancelier/SK_Lancelier_UE5_V2
+A	69	/Game/Characters/Enemies/SpringMeadows/Lancelier/Sequences/SEQ_Lancelier_SpearJumpCombo.SEQ_Lancelier_SpearJumpCombo:MovieScene_0.BP_EnemyBattle_Lancelier_0	/Game/Characters/Enemies/SpringMeadows/Lancelier/BP_EnemyBattle_Lancelier	-	-
+C	69	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Lancelier/SK_Lancelier_UE5_V2
+A	70	/Game/Gameplay/EpicBattleSequence/Lune/CurrentSkills/SEQ_SkillLune_NEW_LightningDance.SEQ_SkillLune_NEW_LightningDance:MovieScene_0.ExpiredSpawnable_24	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	70	CharacterMesh0	/Game/Characters/Heros/Lune/SK_Lune_Placeholder
+A	71	/Game/Gameplay/EpicBattleSequence/Maelle/CurrentSkills/SEQ_SkillMaelle_FleuretFury.SEQ_SkillMaelle_FleuretFury:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	71	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	72	/Game/Gameplay/EpicBattleSequence/Maelle/CurrentSkills/SEQ_SkillMaelle_VirtuoseStrike.SEQ_SkillMaelle_VirtuoseStrike:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	72	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	73	/Game/Gameplay/EpicBattleSequence/Maelle/CurrentSkills/SEQ_SkillMaelle_BreakingRules.SEQ_SkillMaelle_BreakingRules:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	73	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	74	/Game/Gameplay/EpicBattleSequence/Maelle/CurrentSkills/SEQ_SkillMaelle_Stendhal.SEQ_SkillMaelle_Stendhal:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	74	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	75	/Game/Gameplay/EpicBattleSequence/Maelle/CurrentSkills/SEQ_SkillMaelle_New13Payback.SEQ_SkillMaelle_New13Payback:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	75	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	76	/Game/Gameplay/EpicBattleSequence/Maelle/CurrentSkills/SEQ_SkillMaelle_Gommage.SEQ_SkillMaelle_Gommage:MovieScene_0.BP_jRPG_Character_Battle_Base_C_8	/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Character_Battle_Base	-	-
+C	76	CharacterMesh0	/Game/Characters/Mannequins/Meshes/SKM_Quinn
+A	77	/Game/Gameplay/EpicBattleSequence/Maelle/CurrentSkills/SEQ_SkillMaelle_Gommage.SEQ_SkillMaelle_Gommage:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	77	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	78	/Game/Gameplay/EpicBattleSequence/Maelle/CurrentSkills/SEQ_SkillMaelle_New14_Percee.SEQ_SkillMaelle_New14_Percee:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	78	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	79	/Game/Gameplay/EpicBattleSequence/Maelle/CurrentSkills/SEQ_SkillMaelle_New4_FireRise.SEQ_SkillMaelle_New4_FireRise:MovieScene_0.BP_Maelle_Battle_0	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	79	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	80	/Game/Gameplay/EpicBattleSequence/Maelle/CurrentSkills/SEQ_SkillMaelle_PainterSwitch_V2.SEQ_SkillMaelle_PainterSwitch_V2:MovieScene_0.BP_Maelle_Battle_1	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	80	CharacterMesh0	/Game/Characters/Heros/Maelle/SK_Maelle_Placeholder
+A	81	/Game/Gameplay/EpicBattleSequence/Sciel/NotSkills/SEQ_Sciel_Attackx2.SEQ_Sciel_Attackx2:MovieScene_0.BP_Sciel_Battle_0	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	81	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	82	/Game/Gameplay/EpicBattleSequence/Sciel/NotSkills/SEQ_Sciel_Attackx3.SEQ_Sciel_Attackx3:MovieScene_0.BP_Sciel_Battle_0	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	82	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	83	/Game/Gameplay/EpicBattleSequence/Sciel/NotSkills/SEQ_SkillSciel_GradientCounter_V2.SEQ_SkillSciel_GradientCounter_V2:MovieScene_0.BP_Sciel_Battle_C_0	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	83	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	84	/Game/Gameplay/EpicBattleSequence/Sciel/NotSkills/SEQ_SkillSciel_RangeCounter_V1.SEQ_SkillSciel_RangeCounter_V1:MovieScene_0.BP_Sciel_Battle_C_2	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	84	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	85	/Game/Gameplay/EpicBattleSequence/Sciel/NotSkills/SEQ_Sciel_Attackx1.SEQ_Sciel_Attackx1:MovieScene_0.BP_Sciel_Battle_0	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	85	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	86	/Game/Gameplay/EpicBattleSequence/Sciel/NotSkills/SEQ_Sciel_Attackx4.SEQ_Sciel_Attackx4:MovieScene_0.BP_Sciel_Battle_0	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	86	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	87	/Game/Gameplay/EpicBattleSequence/Sciel/NotSkills/SEQ_SkillSciel_Counter.SEQ_SkillSciel_Counter:MovieScene_0.BP_Sciel_Battle_C_2	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	87	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	88	/Game/Gameplay/EpicBattleSequence/Sciel/RealSkills/SEQ_Sciel_Skill_Endgame_1.SEQ_Sciel_Skill_Endgame_1:MovieScene_0.BP_Sciel_Battle_0	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	88	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	89	/Game/Gameplay/EpicBattleSequence/Sciel/CurrentSkills/SEQ_Sciel_Skill_FinalPathV2.SEQ_Sciel_Skill_FinalPathV2:MovieScene_0.BP_Sciel_Battle_1	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	89	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	90	/Game/Gameplay/EpicBattleSequence/Sciel/CurrentSkills/SEQ_Sciel_Skill_EndSlice.SEQ_Sciel_Skill_EndSlice:MovieScene_0.BP_Sciel_Battle_0	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	90	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	91	/Game/Gameplay/EpicBattleSequence/Sciel/CurrentSkills/SEQ_Sciel_Skill_Chariot.SEQ_Sciel_Skill_Chariot:MovieScene_0.BP_Sciel_Battle_0	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	91	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	92	/Game/Gameplay/EpicBattleSequence/Sciel/CurrentSkills/SEQ_Sciel_Skill_FortunesFury.SEQ_Sciel_Skill_FortunesFury:MovieScene_0.BP_Sciel_Battle_0	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	92	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	93	/Game/Gameplay/EpicBattleSequence/Sciel/CurrentSkills/SEQ_Sciel_Skill_Doom_V2.SEQ_Sciel_Skill_Doom_V2:MovieScene_0.BP_Sciel_Battle_0	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	93	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	94	/Game/Gameplay/EpicBattleSequence/Sciel/CurrentSkills/SEQ_Sciel_Skill_ShadowBringer.SEQ_Sciel_Skill_ShadowBringer:MovieScene_0.BP_Sciel_Battle_0	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	94	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	95	/Game/Gameplay/EpicBattleSequence/Sciel/CurrentSkills/SEQ_Sciel_Skill_New14_ShadowTargeting.SEQ_Sciel_Skill_New14_ShadowTargeting:MovieScene_0.BP_Sciel_Battle_0	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	95	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	96	/Game/Gameplay/EpicBattleSequence/Sciel/CurrentSkills/SEQ_Sciel_Skill_New7_DarkAbsorption_V2.SEQ_Sciel_Skill_New7_DarkAbsorption_V2:MovieScene_0.BP_Sciel_Battle_0	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	96	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	97	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/SEQ_Cruler_JumpAOE_Alpha.SEQ_Cruler_JumpAOE_Alpha:MovieScene_0.BP_EnemyBattle_Cruler_C_UAID_18C04D921BE3E72901_0	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/BP_EnemyBattle_Cruler	-	-
+C	97	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/SK_Cruler_UE5
+A	98	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/SEQ_CrulerCombo2Hit_Alpha.SEQ_CrulerCombo2Hit_Alpha:MovieScene_0.BP_EnemyBattle_Cruler_C_UAID_18C04D921BE3E72901_0	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/BP_EnemyBattle_Cruler	-	-
+C	98	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/SK_Cruler_UE5
+A	99	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/SEQ_Cruler_ApplyShield.SEQ_Cruler_ApplyShield:MovieScene_0.BP_EnemyBattle_Cruler_C_UAID_18C04D921BE3E72901_0	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/BP_EnemyBattle_Cruler	-	-
+C	99	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/SK_Cruler_UE5
+A	100	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/SEQ_Cruler_JumpAOE.SEQ_Cruler_JumpAOE:MovieScene_0.BP_EnemyBattle_Cruler_C_UAID_18C04D921BE3E72901_0	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/BP_EnemyBattle_Cruler	-	-
+C	100	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/SK_Cruler_UE5
+A	101	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/SEQ_CrulerCombo2Hit.SEQ_CrulerCombo2Hit:MovieScene_0.BP_EnemyBattle_Cruler_C_UAID_18C04D921BE3E72901_0	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/BP_EnemyBattle_Cruler	-	-
+C	101	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/SK_Cruler_UE5
+A	102	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/SEQ_Cruler_AOE.SEQ_Cruler_AOE:MovieScene_0.BP_EnemyBattle_Cruler_C_UAID_18C04D921BE3E72901_0	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/BP_EnemyBattle_Cruler	-	-
+C	102	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/SK_Cruler_UE5
+A	103	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/SEQ_Demineur_LongRange_Alpha.SEQ_Demineur_LongRange_Alpha:MovieScene_0.BP_Demineur_Battle_4	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/BP_EnemyBattle_Demineur	-	-
+C	103	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/SK_Demineur_UE5
+A	104	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/SEQ_Demineur_CloseRange.SEQ_Demineur_CloseRange:MovieScene_0.BP_Demineur_Battle_0	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/BP_EnemyBattle_Demineur	-	-
+C	104	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/SK_Demineur_UE5
+A	105	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/SEQ_Demineur_CloseRange_Simple.SEQ_Demineur_CloseRange_Simple:MovieScene_0.BP_Demineur_Battle_0	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/BP_EnemyBattle_Demineur	-	-
+C	105	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/SK_Demineur_UE5
+A	106	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/SEQ_Demineur_LongRange.SEQ_Demineur_LongRange:MovieScene_0.BP_Demineur_Battle_0	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/BP_EnemyBattle_Demineur	-	-
+C	106	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/SK_Demineur_UE5
+A	107	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_Maelle_Battle_C_2147433399	/Game/Characters/Heros/BP_Maelle_Battle	-	-
+C	107	CharacterMesh0	/Game/Characters/Enemies/HumanEnnemies/Alicia/SK_Alicia_Placeholder
+A	108	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_Lune_Battle_C_2147433267	/Game/Characters/Heros/BP_Lune_Battle	-	-
+C	108	CharacterMesh0	/Game/Characters/Heros/Lune/Customization/Skin/SK_Lune_Chic_Skin
+A	109	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_Sciel_Battle_C_2147433098	/Game/Characters/Heros/BP_Sciel_Battle	-	-
+C	109	CharacterMesh0	/Game/Characters/Heros/Sciel/SK_Sciel_Placeholder
+A	110	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyBattle_Cruler_C_2147432939	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/BP_EnemyBattle_Cruler	-	-
+C	110	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Cruler/SK_Cruler_UE5
+A	111	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyBattle_Lancelier_C_2147432916	/Game/Characters/Enemies/SpringMeadows/Lancelier/BP_EnemyBattle_Lancelier	-	-
+C	111	CharacterMesh0	/Game/Characters/Enemies/SpringMeadows/Lancelier/SK_Lancelier_UE5_V2
+A	112	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_EnemyBattle_Demineur_C_2147432893	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/BP_EnemyBattle_Demineur	-	-
+C	112	CharacterMesh0	/Game/Characters/Enemies/Goblu_Ennemies/Demineur/SK_Demineur_UE5
+A	113	/Game/Levels/WorldMap/Level_WorldMap_Main_V2.Level_WorldMap_Main_V2:PersistentLevel.BP_CharacterBattle_Dummy_C_2147432840	/Game/Gameplay/Battle/BP_CharacterBattle_Dummy	-	-
+C	113	CharacterMesh0	/Game/Characters/Mannequins/Meshes/SKM_Quinn

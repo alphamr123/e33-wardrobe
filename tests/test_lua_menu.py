@@ -377,6 +377,34 @@ def main():
     click('OK')
     check('  OK dismisses it', G.findBtn('OK') is None)
     click('Off', 'Prefixed slot')
+    api = L.execute("""                          -- the API table menu.lua was given (its upvalue W)
+      local seen, api = {}, nil
+      local function walk(f, d)
+        if api or seen[f] or d > 10 then return end
+        if type(f) == "table" then
+          seen[f] = true
+          for _, y in pairs(f) do walk(y, d + 1) end
+        elseif type(f) == "function" then
+          seen[f] = true
+          for i = 1, 255 do
+            local n, v = debug.getupvalue(f, i)
+            if not n then break end
+            if n == "W" and type(v) == "table" and v.fixLook then api = v return end
+            walk(v, d + 1)
+          end
+        end
+      end
+      walk(_G, 0)
+      return api""")
+    real, api.lost = api.lost, lambda slot: 1
+    click('On', 'Prefixed slot')
+    ex = G.findBtn('OK')
+    why = ex.label or '' if ex else ''
+    check('  one whose file is gone: the row says so, not that the outfit has no use for it',
+          real is not None and '1 of its files could not be loaded' in why and "doesn't use" not in why, why)
+    click('OK')
+    click('Off', 'Prefixed slot')
+    api.lost = real
     click('Off', 'Prefixed slot')
     check('a disabled button says why when clicked', "Off: already off (the game's own)" in screen_text(), screen_text()[:200])
 

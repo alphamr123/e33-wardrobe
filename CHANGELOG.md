@@ -127,13 +127,20 @@ In-game menu:
   gets "bodies:" and "not dressed:" lines with the reason for each, and dump.txt a BODIES section that
   also lists every body the pass didn't look at. At camp it was right in game (25 Dec: 28 of 28). On the
   world map it also counted copies kept inside cutscene assets ("Maelle 1 of 10"): those are left out
-  now, tested in the mock only.
+  now, confirmed in game on 25 Dec.
 - New: a self-test (Settings > Self-test, or `wardrobe test`). It tries every installed option on the
   characters who are there, says on how many of their bodies it shows and which that should show it don't, and
-  writes selftest.txt; your own picks come back at the end. Tested in the mock only.
+  writes selftest.txt; your own picks come back at the end. In game on 25 Dec: 93 options, 79 ok, no problem, 14 that
+  showed nothing (13 colours and a material option for Sciel that show only on their own mod's outfits).
+- The self-test now tries an option that shows nothing alone once more, on an outfit of its own mod (same group, for
+  example "Lace dress"). If the outfit uses what the option replaces and it still doesn't show, that is a problem.
+  A missing file is said of the option whose it is, in every run. Tested in the mock only.
+- An option whose texture or material file is gone read "1/1" in the menu and the log; it reads 0/1 now, and the menu
+  says that its files could not be loaded. And an option
+  no longer counts as shown because of a material that was just being taken off. Both found by the self-test's tests.
 - New: the mod can record who is in a map and what the game put on them (scenes.txt, names only), and
-  tests/test_lua_scenes.py plays such recordings against a new build. The camp of 25 Dec and a world map are in the
-  repository.
+  tests/test_lua_scenes.py plays such recordings against a new build. The camp and a battle of 25 Dec and a map
+  of 24 Dec are in the repository.
 - A worn option whose mesh can't be loaded (its mod's file is gone) read "1/1" and "worn" in the menu and the log.
   It reads 0/1 now, and the log says "its mesh could not be loaded". Found by the self-test in the mock.
 - live_log.txt says when the game starts opening another map ("map loading:"), and scripts/analyze_dump.py names the

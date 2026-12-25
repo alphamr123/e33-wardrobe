@@ -68,7 +68,9 @@ The previous session is kept as `live_log_previous.txt`. The log stops at 20 MB.
 Settings > **Self-test** (or the console command `wardrobe test`) puts on every installed option, one after
 another, and checks each on the characters who are there: on how many of their bodies its mesh shows, whether one
 that should show it doesn't, did anything fail. It doesn't look at the picture: clipping or a wrong colour is for
-you to see. An option that only changes another option of its mod (a colour of a dress) is not tested. Best
+you to see. An option that shows nothing alone (a colour of a dress nobody wears) is tried again on an outfit of its
+own mod, and the line says which: "ok, on Lace dress: ...", or "not shown here (nor on ...)" when that outfit has no
+use for it either. Without such an outfit, or when the outfit itself doesn't show, it is not tested. Best
 at camp, where everybody is; expect a few minutes and short hitches. It ends with your own picks back on, and
 nothing is saved while it runs, so your picks survive a crash in the middle. Any menu button but the tabs, a
 changed pick, another map, a battle or a scene stops it. The result is `selftest.txt` next to the mod, problems first; send it along

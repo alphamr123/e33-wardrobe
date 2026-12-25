@@ -17,6 +17,270 @@ BROKEN = ('{ mod = "Broken mod", slots = { { id = "Broken/Main", label = "Broken
           '{ "/Game/ZWGONE/Heros/Lune/SK_Lune_Placeholder", "SK_Lune_Placeholder", "SkeletalMesh", true } } } } } } },\n')
 
 
+HERO = '/Game/Characters/Heros/'
+
+
+def option(name, label, **assets):
+    """One option: {what it replaces: where its own version is}, by the asset's kind."""
+    kind = {'SK': 'SkeletalMesh', 'MI': 'MaterialInstanceConstant', 'T': 'Texture2D'}
+    rows = [f'["{HERO}{k.replace("__", "/")}"] = {{ "/Game/{v}/{k.split("__")[1]}", "{k.split("__")[1]}", "{kind[k.split("__")[1].split("_")[0]]}", '
+            f'{"true" if "Placeholder" in k else "false"} }}' for k, v in assets.items()]
+    return f'{{ id = "Dress/{name}", label = "{label}", map = {{ {", ".join(rows)} }} }}'
+
+
+def slot(mod, name, char, *options):
+    return (f'{{ mod = "{mod}", slots = {{ {{ id = "{mod}/{name}", label = "{mod}: {name}", character = "{char}", '
+            f'variants = {{ {", ".join(options)} }} }} }} }},\n')
+
+
+# A dress mod as they come (Cheekier Chic for Sciel): outfits and colours in groups, the colours replace textures
+# only the mod's own outfits use, so alone they show nothing. Before Sciel's outfits: what must not be taken.
+DRESS = (slot('Other mod', 'Sciel outfit', 'Sciel', option('other', 'Lace dress: other mod red', Sciel__SK_Sciel_Placeholder='ZWOTHER'))
+         + slot('Dress', 'Lune outfit', 'Lune', option('lune', 'Lace dress: lune red', Lune__SK_Lune_Placeholder='ZWLUNEDRESS'))
+         + slot('Dress', 'Sciel color', 'Sciel',
+                option('red', 'Lace dress: red', Sciel__T_Lace='ZWRED'),
+                option('short', 'Lace dress: blue short', Sciel__T_Lace='ZWBLUE'),
+                option('gone', 'Lace dress: gone', Sciel__T_Lace='ZWNOFILE'),
+                option('own', 'Lace dress: own material', Sciel__MI_Lace='ZWOWNMI'),
+                option('unused', 'Lace dress: button', Sciel__T_Button='ZWBUTTON'),
+                option('plain', 'Plain dress: white', Sciel__T_Plain='ZWWHITE'),
+                option('silk', 'Silk dress: gold', Sciel__T_Silk='ZWGOLD'))
+         + slot('Dress', 'Sciel outfit', 'Sciel',
+                option('plain-long', 'Plain dress: long', Sciel__SK_Sciel_Placeholder='ZWPLAIN'),
+                option('lace-long', 'Lace dress: long', Sciel__SK_Sciel_Placeholder='ZWLACE', Sciel__MI_Lace='ZWLACE'),
+                option('lace-short', 'Lace dress: short', Sciel__SK_Sciel_Placeholder='ZWLACESHORT', Sciel__MI_Lace='ZWLACE')))
+DRESS_ASSETS = '''
+local H = "/Game/Characters/Heros/Sciel/"
+for _, p in ipairs({ H .. "T_Lace", H .. "T_Plain", "/Game/ZWRED/T_Lace", "/Game/ZWBLUE/T_Lace", "/Game/ZWWHITE/T_Plain",
+                     "/Game/ZWBUTTON/T_Button", "/Game/ZWGOLD/T_Silk" }) do
+  asset("Texture2D", p, p:match("[^/]+$"))
+end
+local function mi(pkg, tex)
+  asset("MaterialInstanceConstant", pkg, pkg:match("[^/]+$"), { TextureParameterValues = TArray({
+    { ParameterInfo = { Name = FName("BaseColor") }, ParameterValue = get(tex .. "." .. tex:match("[^/]+$")) } }) })
+end
+mi("/Game/ZWLACE/MI_Lace", H .. "T_Lace")
+mi("/Game/ZWOWNMI/MI_Lace", H .. "T_Lace")
+mi("/Game/ZWPLAIN/MI_Plain", H .. "T_Plain")
+for pkg, m in pairs({ ZWLACE = "/Game/ZWLACE/MI_Lace.MI_Lace", ZWLACESHORT = "/Game/ZWLACE/MI_Lace.MI_Lace",
+                      ZWPLAIN = "/Game/ZWPLAIN/MI_Plain.MI_Plain", ZWOTHER = "/Game/Mat/MI_Body.MI_Body" }) do
+  asset("SkeletalMesh", "/Game/" .. pkg .. "/SK_Sciel_Placeholder", "SK_Sciel_Placeholder",
+    { Materials = TArray({ { MaterialInterface = get(m) } }) })
+end
+mesh_("/Game/ZWLUNEDRESS/SK_Lune_Placeholder")
+'''
+
+
+def partners(check, camp):
+    """An option that shows nothing alone is tried on an outfit of its own mod."""
+    text = gl.variants().replace('return {\n', 'return {\n' + DRESS)
+    G, W, act, shown, mod = gl.session('auto_wear = true\n', text)
+    gl.LAST.execute(DRESS_ASSETS)
+    bodies = sc.load(act, gl.LAST, camp)
+    pick(G, W, 'Lune')
+    for _ in range(12):
+        G.settle()
+    look, disk = [shown(b) for b in bodies], (read(mod, 'selection.txt'), read(mod, 'settings.txt'))
+    G.CMDS['wardrobe'](None, gl.LAST.table_from(['test', 'sciel']))
+    k = 0
+    while W.testing() and k < 600:
+        G.tickGT(4)
+        k += 1
+    out = read(mod, 'selftest.txt').splitlines()
+    line = {n: next((x for x in out if f' = {n}: ' in x), '') for n in (
+        'Lace dress: red', 'Lace dress: blue short', 'Lace dress: gone', 'Lace dress: own material', 'Lace dress: button',
+        'Plain dress: white', 'Silk dress: gold', 'Lace dress: long', 'Lace dress: other mod red')}
+    live = read(mod, 'live_log.txt')
+    check('a colour that shows nothing alone is tried on an outfit of its mod, group and character, and is ok there',
+          ': ok, on Lace dress: long (' in line['Lace dress: red'] and '1/1 assets' in line['Lace dress: red']
+          and "on 10 of Sciel's 10" not in line['Lace dress: red'], line['Lace dress: red'])
+    check('  its texture really went on, on all ten Sciels', sum(
+        1 for x in live[live.find('= Lace dress: red on Lace dress: long'):live.find(' = Lace dress: red: ok')].splitlines()
+        if 'texture BaseColor: ' in x and x.endswith('/Game/ZWRED/T_Lace')) >= 10, line['Lace dress: red'])
+    check('  of several outfits, the one named most like it', ': ok, on Lace dress: short (' in line['Lace dress: blue short'],
+          line['Lace dress: blue short'])
+    check('  one that replaces the outfit\'s own material wins over it (picked after it)',
+          ': ok, on Lace dress: long (' in line['Lace dress: own material'], line['Lace dress: own material'])
+    check('  another group gets its own outfit', ': ok, on Plain dress: long (' in line['Plain dress: white'], line['Plain dress: white'])
+    check('one whose file is gone is a problem there', ': PROBLEM: ' in line['Lace dress: gone']
+          and "it doesn't show on Lace dress: long" in line['Lace dress: gone'] and '0/1 assets' in line['Lace dress: gone'],
+          line['Lace dress: gone'])
+    check('one the outfit has no use for is no problem, and the line says what it was tried on',
+          ': not shown here (nor on Lace dress: long) (' in line['Lace dress: button'], line['Lace dress: button'])
+    check('without an outfit in its group it is not tested', ': not tested: ' in line['Silk dress: gold']
+          and 'gold on ' not in live, line['Silk dress: gold'])
+    check('an outfit is tried alone, as before', ": ok (on 10 of Sciel's 10 bodies, " in line['Lace dress: long']
+          and ": ok (on 10 of Sciel's 10 bodies, " in line['Lace dress: other mod red']
+          and ' = Lace dress: long on ' not in live, (line['Lace dress: long'], line['Lace dress: other mod red']))
+    check('each option counts once', out[1] == '12 option(s): 9 ok, 1 problem(s), 2 not shown here', out[1])
+    check('the player\'s picks are back, on the bodies and on disk', [shown(b) for b in bodies] == look
+          and (read(mod, 'selection.txt'), read(mod, 'settings.txt')) == disk
+          and any('your own picks again: every body has the mesh and' in x for x in out), out[-3:])
+    G.CMDS['wardrobe'](None, gl.LAST.table_from(['test', 'sciel']))
+    while W.testing() and k < 1200:
+        G.tickGT(4)
+        k += 1
+    again = read(mod, 'selftest.txt').splitlines()
+    gone = next((x for x in again if ' = Lace dress: gone: ' in x), '')
+    check('a second run says the same (a missing file is only reported once in the log)', again[1] == out[1]
+          and ': PROBLEM: ' in gone and '0/1 assets' in gone, (again[1], gone))
+    shutil.rmtree(os.path.dirname(mod), ignore_errors=True)
+
+
+def session(rows, options, picks=(), settings='auto_wear = true\n'):
+    """A session with these mods besides the party's own ones, and some of those picked."""
+    G, W, act, shown, mod = gl.session(settings, gl.variants().replace('return {\n', 'return {\n' + options))
+    gl.LAST.execute(DRESS_ASSETS)
+    bodies = sc.load(act, gl.LAST, rows)
+    for c in picks:
+        pick(G, W, c)
+    for _ in range(12):
+        G.settle()
+    return G, W, shown, mod, bodies
+
+
+def test_sciel(G, W, mod):
+    """The self-test on Sciel's options, to its end: {option: its result line}, all lines."""
+    G.CMDS['wardrobe'](None, gl.LAST.table_from(['test', 'sciel']))
+    k = 0
+    while W.testing() and k < 900:
+        G.tickGT(4)
+        k += 1
+    out = read(mod, 'selftest.txt').splitlines()
+    return {x.split(' = ', 1)[1].split(': ok')[0].split(': PROBLEM')[0].split(': not ')[0]: x for x in out if ' = ' in x}, out
+
+
+def look_at(bodies, shown):
+    tex = gl.LAST.eval("""function(b)
+      local s, m = "", b:GetMaterial(0)
+      m.TextureParameterValues:ForEach(function(_, e) s = s .. e:get().ParameterValue._path end)
+      return (m._kind == "MaterialInstanceDynamic" and m.Parent or m)._path .. " " .. s
+    end""")
+    return [(shown(b), tex(b)) for b in bodies]
+
+
+def faults(check, camp):
+    """Files that are gone (audit of 25 Dec): each fault is said of the option whose it is, and of no other."""
+    red = option('red', 'Lace dress: red', Sciel__T_Lace='ZWRED')
+    blue = option('blue', 'Lace dress: blue', Sciel__T_Lace='ZWBLUE')
+    plain = option('plain', 'Plain dress: white', Sciel__T_Plain='ZWWHITE')
+    # of the Lace outfits the first lacks a material, the second its mesh; so does the only Plain one
+    options = (slot('Dress', 'Sciel color', 'Sciel', red, blue, plain)
+               + slot('Dress', 'Sciel outfit', 'Sciel',
+                      option('torn', 'Lace dress: torn', Sciel__SK_Sciel_Placeholder='ZWLACE', Sciel__MI_Lace='ZWNOFILE'),
+                      option('bare', 'Lace dress: bare', Sciel__SK_Sciel_Placeholder='ZWNOMESH'),
+                      option('good', 'Lace dress: good', Sciel__SK_Sciel_Placeholder='ZWLACESHORT', Sciel__MI_Lace='ZWLACE'),
+                      option('none', 'Plain dress: none', Sciel__SK_Sciel_Placeholder='ZWNOMESH2'))
+               + slot('Dress', 'Sciel more', 'Sciel',
+                      option('more', 'Lace dress: more', Sciel__SK_Sciel_Placeholder='ZWLACESHORT', Sciel__MI_Lace='ZWLACE')))
+    G, W, shown, mod, bodies = session(camp, options)
+    for run in ('first', 'second'):             # a missing file is logged once: the second run must not need that
+        line, out = test_sciel(G, W, mod)
+        check(f'{run} run: a colour is ok although outfits of its mod are broken',
+              all(': ok, on Lace dress: ' in line.get(f'Lace dress: {c}', '') for c in ('red', 'blue')),
+              [line.get(f'Lace dress: {c}') for c in ('red', 'blue')])
+        check('  the outfits with a file gone are the problems, and say so',
+              all(': PROBLEM: ' in line.get(f'Lace dress: {c}', '') and '1 of its files could not be loaded' in line[f'Lace dress: {c}']
+                  for c in ('torn', 'bare')) and ': PROBLEM: ' in line.get('Plain dress: none', '')
+              and ': ok' in line.get('Lace dress: good', ''), out)
+        check('  an outfit is not tried on another one', ' none on ' not in read(mod, 'live_log.txt')
+              and ' bare on ' not in read(mod, 'live_log.txt'), '')
+        check('  a colour whose only outfit doesn\'t show is not tested, and says why',      # later the outfit isn't tried again
+              (': not tested: Plain dress: none doesn\'t show itself (' if run == 'first' else ': not tested: ')
+              in line.get('Plain dress: white', ''), line.get('Plain dress: white'))
+    shutil.rmtree(os.path.dirname(mod), ignore_errors=True)
+
+    # normal play: an outfit that fits, with its file gone, is not Auto Wear's business
+    G, W, shown, mod, bodies = session(camp, slot('Gone', 'Main', 'Sciel', option('gone', 'on', Sciel__SK_Sciel_Placeholder='ZWNOMESH')))
+    i = next(i for i, s in W.slots().items() if s.id == 'Gone/Main')
+    G.ExecuteInGameThread(lambda: W.gt(lambda: W.setVariant(i, 1)))
+    for _ in range(12):
+        G.settle()
+    live = read(mod, 'live_log.txt')
+    check('a picked outfit whose file is gone is not put on over everything (Auto Wear)', 'could not load' in live
+          and "doesn't fit what" not in live and 'Gone/Main' not in read(mod, 'settings.txt'),
+          [x for x in live.splitlines() if 'Auto Wear' in x])
+    check('  it reads 0/1, and the menu is told a file is gone', 'Gone: Main = on: 0/1 asset(s)' in live
+          and W.lost(W.slots()[i]) == 1 and all(W.lost(s) == 0 for k, s in W.slots().items() if k != i),
+          [x for x in live.splitlines() if 'on screen: Gone' in x][-2:])
+    shutil.rmtree(os.path.dirname(mod), ignore_errors=True)
+
+    # nobody here to wear the outfit
+    G, W, shown, mod, bodies = session([r for r in camp if 'Sciel' not in r[1]], DRESS)
+    line, out = test_sciel(G, W, mod)
+    check('with no Sciel here nothing of hers is tried on an outfit', line and ' red on ' not in read(mod, 'live_log.txt')
+          and not any(': ok' in x or 'PROBLEM' in x for x in line.values()), out)
+    shutil.rmtree(os.path.dirname(mod), ignore_errors=True)
+
+
+def stops(check, camp):
+    """Stopped while an option is tried on an outfit: everything of the player's comes back."""
+    for what in ('the command', 'a battle', 'a menu button', 'Ctrl+F8'):
+        for ticks in (0, 3, 8):
+            G, W, shown, mod, bodies = session(camp, DRESS, ('Verso', 'Lune'))
+            for name, on in (('Sciel outfit', 2), ('Sciel color', 2)):
+                i = next(i for i, s in W.slots().items() if s.id == f'Dress/{name}')
+                G.ExecuteInGameThread(lambda: W.gt(lambda: W.setVariant(i, on)))
+                for _ in range(6):
+                    G.settle()
+            was = look_at(bodies, shown), read(mod, 'selection.txt'), read(mod, 'settings.txt'), W.autoWorn('Lune/Main')
+            G.CMDS['wardrobe'](None, gl.LAST.table_from(['test', 'sciel']))
+            k = 0
+            on = ' blue short on Lace dress: short'       # not the first one: the command itself lets 16 ticks go by
+            while W.testing() and on not in read(mod, 'live_log.txt') and k < 400:
+                G.tickGT(1)
+                k += 1
+            G.tickGT(ticks)
+            said = read(mod, 'live_log.txt')
+            mid = W.testing() is not None and on in said and (ticks > 3 or 'blue short: ok, on ' not in said)
+            if what == 'a battle':
+                gl.LAST.execute("""local a = new("BP_Maelle_Battle_C", "/Game/Map.PersistentLevel.BP_Maelle_Battle_C_9")
+                  a._class = new("BlueprintGeneratedClass", "/Game/X/BP_Maelle_Battle.BP_Maelle_Battle_C")
+                  BEGINPLAY({ get = function() return a end })""")
+            elif what == 'the command':
+                G.CMDS['wardrobe'](None, gl.LAST.table_from(['test']))
+            elif what == 'Ctrl+F8':
+                G.KEYS['C+F8']()
+            else:
+                W.stopTest()
+            G.tickGT(2)
+            gone = W.testing() is None
+            for _ in range(30):
+                G.settle()
+            now = look_at(bodies, shown), read(mod, 'selection.txt'), read(mod, 'settings.txt'), W.autoWorn('Lune/Main')
+            check(f'{what}, {ticks} ticks into a try on an outfit, stops it: bodies, picks, their order and settings are back',
+                  mid and gone and now == was and was[1].count('\n') == 4, (mid, gone, [a == b for a, b in zip(now, was)], was[1], now[1]))
+            pick(G, W, 'Monoco')                # writes the file again, in the order the mod has in memory
+            order = [y.split('\t')[0] for y in read(mod, 'selection.txt').splitlines()]
+            check('  the next pick is saved after them', order == [y.split('\t')[0] for y in was[1].splitlines()] + ['Monoco/Main'], order)
+            shutil.rmtree(os.path.dirname(mod), ignore_errors=True)
+
+    # held back for more than 30 s
+    G, W, shown, mod, bodies = session(camp, DRESS)
+    was = look_at(bodies, shown)
+    gl.LAST.execute('local real = os.clock; JUMP = 0; os.clock = function() return real() + JUMP end')
+    storm = gl.LAST.eval("""function(jump)
+      local a = new("Dust_C", "/Game/Map.PersistentLevel.Dust_C_1")
+      for _ = 1, 8 do BEGINPLAY({ get = function() return a end }) end
+      JUMP = jump
+    end""")
+    G.CMDS['wardrobe'](None, gl.LAST.table_from(['test', 'sciel']))
+    jump = k = 0
+    while W.testing() and k < 4000:
+        if ' blue short on Lace dress: short' in read(mod, 'live_log.txt') and jump < 80:
+            jump += 40                          # more than 30 s in one tick, like the test further down
+            storm(jump)
+        G.tickGT(1)
+        k += 1
+    red = next((x for x in read(mod, 'selftest.txt').splitlines() if ' = Lace dress: blue short: ' in x), '')
+    check('a try on an outfit held back for 30 s is a problem, and the test goes on', jump and W.testing() is None
+          and 'no pass finished within 30 s' in red and ' finished,' in read(mod, 'selftest.txt'), (jump, k, red))
+    for _ in range(30):
+        G.settle()
+    check('  and everybody looks as before', look_at(bodies, shown) == was, '')
+    shutil.rmtree(os.path.dirname(mod), ignore_errors=True)
+
+
 def start(rows, broken=False, picks=('Lune',), settings='auto_wear = true\n', wear=()):
     text = gl.variants()
     text = text.replace(gl.FUR, '/Game/Characters/Enemies/Mime/SK_Mime').replace('Bernast fur', 'Enemy mod')     # nobody here
@@ -143,18 +407,27 @@ def main():
           (now.count(gl.MOD_MESH.format('Lune')), now.count(gl.MOD_MESH.format('Maelle'))))
 
     # another map in the middle; the same command again; one character
-    look, disk = now, (read(mod, 'selection.txt'), read(mod, 'settings.txt'))
-    for what, stop in (('another map', lambda: gl.LAST.execute(
-            'MAPLOADED({ get = function() return new("World", "/Game/L.Level_Camp_Main") end })')), ('the command again', lambda: cmd('test'))):
+    fresh = gl.LAST.eval('function(b, mesh) b._mesh = mesh_(mesh); for i = 0, 9 do b:SetMaterial(i, nil) end end')
+
+    def other_map():                            # the game makes every body anew there, in its own outfit
+        for b, row in zip(bodies, camp):
+            fresh(b, row[5])
+        gl.LAST.execute('MAPLOADED({ get = function() return new("World", "/Game/L.Level_Camp_Main") end })')
+    other_map()
+    for _ in range(20):
+        G.settle()
+    look, disk = [shown(b) for b in bodies], (read(mod, 'selection.txt'), read(mod, 'settings.txt'))
+    for what, stop, ticks in [('another map', other_map, n) for n in (14, 20, 26, 34)] + [
+            ('the command again', lambda: cmd('test'), n) for n in (14, 20, 26, 34)]:
         cmd('test')
-        G.tickGT(20)
+        G.tickGT(ticks)
         mid = W.testing()
         stop()
         G.tickGT(2)
         gone = W.testing() is None
         for _ in range(20):
             G.settle()
-        check(f'{what} stops it: the player\'s picks are back, on the bodies and on disk', mid and gone
+        check(f'{what} stops it after {ticks} ticks: the player\'s picks are back, on the bodies and on disk', mid and gone
               and [shown(b) for b in bodies] == look and (read(mod, 'selection.txt'), read(mod, 'settings.txt')) == disk,
               (mid, gone, [(a, shown(b)) for a, b in zip(look, bodies) if a != shown(b)][:2]))
     cmd('test', 'maelle')
@@ -249,6 +522,10 @@ def main():
     check('  the player\'s own picks still come back once the game is calm', [shown(b) for b in bodies] == look0,
           [(a, shown(b)) for a, b in zip(look0, bodies) if a != shown(b)][:2])
     shutil.rmtree(os.path.dirname(mod), ignore_errors=True)
+
+    partners(check, camp)
+    faults(check, camp)
+    stops(check, camp)
 
     # nobody here: it says so and stops
     G, W, shown, mod, bodies = start([])
