@@ -41,10 +41,8 @@ Logs and reports:
   ("build <12 hex digits>"), worked out from main.lua and menu.lua each time the game starts, so
   two builds with the same version number can be told apart. If it can't be worked out they say
   "build unknown", and the menu starts as before.
-- live_log.txt gets a "risky read:" line just before a read by name that a leftover entry in
-  UE4SS's property cache could break: the same name was read earlier at the same class address on
-  another class. That is the likely cause, supported by both dumps but not proved, of the 17 Oct
-  14:52 and 2 Nov crashes. The line only records; no read is skipped.
+- live_log.txt gets a "risky read skipped:" line when the mod leaves out a read by name that a leftover
+  entry in UE4SS's property cache could break (see "In-game menu, crash safety" below).
 - scripts/build_id.py prints the menu, app and relocator ids of a folder, a zip or a git commit.
 
 Relocator:
@@ -108,6 +106,24 @@ App:
   closed. With log following off, the last session is read again when the game closes.
 - Game log: long frames (the log's hitch lines) are shown, as three grouped entries at most: with no
   mod work before them, right after mod work, or made by the mod's own work.
+
+In-game menu, crash safety:
+- A read by name that a leftover entry in UE4SS's property cache could break is skipped: the same name
+  was read earlier at the same class address, and the mod saw another class there since. That is the likely
+  cause, supported by both dumps but not proved, of the 17 Oct 14:52 and 2 Nov crashes. It was only
+  logged before; on 26 Dec the first such reads were seen in game (Gestral Village, Sciel's outfit class
+  where Monoco's face class had been; no crash that time). The walking character's body can have a
+  run-time name and is then known only through such a read, so when that one is skipped the body is found
+  by the mesh the outfit's own Blueprint names, and left alone when that isn't certain; face and hair are
+  found by their names. Two audits found faults in the first versions (a hair mod shown late after a
+  swap, a body lost after an option was switched off, the wrong body taken when two outfits share a
+  mesh, an option with its own outfit Blueprint that could not be switched off after a swap); all are
+  fixed. A face with a run-time name can still get its mod late, at the next full pass. Tested in the
+  mock only.
+- Classes are told apart by their path, not their name: an option's own copy of an outfit Blueprint has
+  the game's name ("game dresses (B)").
+- An outfit worn over an option that brings its own outfit Blueprint: with the option off and then the
+  outfit off, the body goes back to the game's own mesh. Before, the option's mesh stayed on.
 
 In-game menu:
 - Fixed a crash at the start of a battle (10 Nov on an October build, 24 Dec on this one; both

@@ -665,22 +665,24 @@ def main():
     G.tickGT(80)
     # (book ch 18: the class was made with new(), whose GetFName the mock's own method shadows, so the
     # count was always 0 and the check held whatever the caches did)
-    n_names = L.execute('''
+    n_names, n_paths = L.execute('''
       local base = { GetFName = function() return FName("Actor") end, IsValid = function() return true end,
                      GetSuperStruct = function() return nil end }
-      local names = 0
+      local names, paths = 0, 0
       local cls = { IsValid = function() return true end, GetAddress = function() return 990001 end,
                     GetSuperStruct = function() return base end,
+                    GetFullName = function() paths = paths + 1; return "BlueprintGeneratedClass /Game/B/BP_FreeAimProjectile_Battle.BP_FreeAimProjectile_Battle_C" end,
                     GetFName = function() names = names + 1; return FName("BP_FreeAimProjectile_Battle_C") end }
       for i = 1, 40 do
         local a = new("BP_FreeAimProjectile_Battle_C", "/Game/Map.PersistentLevel.BP_FreeAimProjectile_Battle_C_" .. i)
         a._class = cls
         local o = IN_GT; IN_GT = true; BEGINPLAY({ get = function() return a end }); IN_GT = o
       end
-      return names
+      return names, paths
     ''')
-    check('40 BeginPlays of a class the mod never dresses: its name is read for the class key only '
-          '(twice per actor), not checked again', 40 <= n_names <= 85, n_names)
+    check('40 BeginPlays of a class the mod never dresses: its path is read for the class key only '
+          '(twice per actor), its name once per check of the class, not once per actor',
+          40 <= n_paths <= 85 and 0 < n_names <= 5, (n_names, n_paths))
     shutil.rmtree(tmp, ignore_errors=True)
 
     # fix15: battle and companion characters are known by their class names (passes don't run when a

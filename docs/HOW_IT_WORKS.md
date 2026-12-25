@@ -157,6 +157,15 @@ What the mod reads is limited to what is safe to read:
   character's components. Two crashes at camp happened inside UE4SS 1176's property cache while
   reading a camp character's "Face"; camp Blueprints are loaded again on every visit, and the
   likely cause is a cached property of the freed class (not confirmed).
+- A read by name is skipped when that cache could answer with a leftover: the name was read before at
+  the same class address, and the mod has seen another class there since ("risky read skipped: ..." in
+  the live log; classes are told apart by their paths). If the skipped name is an outfit actor's Body, the body is found by its mesh instead:
+  the one component, on the outfit actor or on the character who wears it now, that shows the mesh
+  the outfit's own Blueprint names (or what an option put there). When none or several fit, it is
+  left as it is and the log says "its body is not known without that read". Face and hair are found on
+  that character by their names; a face with a run-time name waits for the next full pass. Other
+  skipped values (a cutscene's blood level, the list the game's effects use) are left alone, and a
+  few scene copies whose character is known only by such a value stay as the game dressed them.
 - Nothing is read from an object whose class is still loading or being removed. The live log
   says so once per class ("skipped reading ... its class is ..."), and the object is looked at
   again later.

@@ -344,22 +344,20 @@ def build_checks(check, G, scripts, tmp):
 
 def risky_checks(check, L, tmp):
     """fix3 A r3 (PROBLEMS D1; fix3_E_review_r1 S1): before a read by name of N on a class at address A,
-    when N was read at A earlier in the session on a class with another name, one live line, written
-    before the read: the condition the stale-cache explanation needs. Logging only. In a normal
-    session with an outfit picked; through the BeginPlay hook and meshComponents' read of Body."""
+    when N was read at A earlier in the session on a class with another name, one live line, and the read is
+    skipped: the condition the stale-cache explanation needs (whole scenes: test_lua_stale_read.py). In a
+    normal session with an outfit picked; through the BeginPlay hook and meshComponents' read of Body."""
     live = os.path.join(tmp, 'E33Wardrobe', 'live_log.txt')
     text = lambda: open(live, encoding='utf-8').read()
-    risky = lambda: [x for x in text().splitlines() if 'risky read: ' in x]
+    risky = lambda: [x for x in text().splitlines() if 'risky read skipped: ' in x]
     cmd, t = L.globals().CMDS['wardrobe'], L.table_from
     cmd(None, t(['1', '1']))                                      # an outfit picked, as when playing
     n0, w0 = len(risky()), len(text())
-    L.globals().LIVEPATH = live
     L.execute('''
       local function pr(cls, name) return { GetClass = function() return { GetFName = function() return FName(cls) end } end,
                                            GetFName = function() return FName(name) end } end
-      -- a skin actor whose class (at addr) lists the names in listed as object properties; probe:
-      -- when it reads Body, note whether the risky line was already in the live log
-      function SKINAT(cname, addr, listed, probe)
+      -- a skin actor whose class (at addr) lists the names in listed as object properties
+      function SKINAT(cname, addr, listed)
         local c = new("BlueprintGeneratedClass", "/Game/Characters/Lune/Reuse/" .. cname .. "." .. cname)
         c._addr = addr
         c._super = { GetFName = function() return { ToString = function() return "BP_CharacterSkinBase_C" end } end,
@@ -372,37 +370,37 @@ def risky_checks(check, L, tmp):
           for _, n in ipairs(listed) do
             if k == n then
               READS = (READS or 0) + 1
-              if probe and LINE_BEFORE == nil then
-                local f = io.open(LIVEPATH, "r"); local txt = f:read("a"); f:close()
-                LINE_BEFORE = txt:find(probe, 1, true) ~= nil
-              end
+              READBY[cname .. "." .. k] = (READBY[cname .. "." .. k] or 0) + 1
               return b
             end
           end
         end }))
         a._class = c; a._skin = "BP_CharacterSkinBase_C"
+        if LASTSKIN then LASTSKIN._path = "None" end       -- two loaded classes never share an address
+        LASTSKIN = a
         BEGINPLAY({ get = function() return a end })
         runDelayed(); tickGT(40)
       end
-      READS = 0
+      READS, READBY = 0, {}
       SKINAT("BP_Reuse_Skin_One_C", 990101, { "Body" })
       SKINAT("BP_Reuse_Skin_One_C", 990101, { "Body" })
     ''')
     got = risky()[n0:]
     check('D1 log: Body read on a class at an address, then again on the same class: no risky line', got == []
           and L.eval('READS') >= 2, (got, L.eval('READS')))
-    L.execute('SKINAT("BP_Reuse_Skin_Two_C", 990101, { "Body" }, "risky read: Body on BP_Reuse_Skin_Two_C")')
+    L.execute('SKINAT("BP_Reuse_Skin_Two_C", 990101, { "Body" })')
     got = risky()[n0:]
-    check('  Body read at that address on another class: one line, "risky read: <name> on <class> at 0x<hex> '
+    check('  Body read at that address on another class: one line, "risky read skipped: <name> on <class> at 0x<hex> '
           '(<decimal>); <name> was read there on <old class>"', len(got) == 1 and got[0].endswith(
-              'risky read: Body on BP_Reuse_Skin_Two_C at 0xf1b95 (990101); Body was read there on BP_Reuse_Skin_One_C'), got)
-    check('  written before the read (the live log is flushed per line, so it survives a crash in the read)',
-          L.eval('LINE_BEFORE') is True, L.eval('LINE_BEFORE'))
+              'risky read skipped: Body on BP_Reuse_Skin_Two_C at 0xf1b95 (990101); Body was read there on BP_Reuse_Skin_One_C'), got)
+    check('  and it is not read there', L.eval('READBY["BP_Reuse_Skin_Two_C.Body"]') is None
+          and L.eval('READBY["BP_Reuse_Skin_One_C.Body"]') > 0, dict(L.eval('READBY')))
     L.execute('SKINAT("BP_Reuse_Skin_Two_C", 990101, { "Body" }); SKINAT("BP_Reuse_Skin_Three_C", 990101, { "Face" })')
     got = risky()[n0:]
     check('  the same class again: no second line; another name never read at that address (Face): no line',
           len(got) == 1, got)
-    check('  logging only: the read still happens', L.eval('READS') >= 5, L.eval('READS'))
+    check('  Body is still not read, Face is', L.eval('READBY["BP_Reuse_Skin_Two_C.Body"]') is None
+          and L.eval('READBY["BP_Reuse_Skin_Three_C.Face"]') > 0, dict(L.eval('READBY')))
     L.execute('''
       local c = new("BlueprintGeneratedClass", "/Game/Reuse/BP_Reuse_Plain_C.BP_Reuse_Plain_C")
       c._addr = 990101
@@ -446,15 +444,22 @@ def risky_checks(check, L, tmp):
         return
     by = tr.byName
     n1 = len(risky())
-    by('770001|BP_A_C', 'Mesh'); by('770001|BP_B_C', 'Mesh'); by('770001|BP_B_C', 'Mesh'); by('770001|BP_A_C', 'Mesh')
+    said = [by('770001|' + c, 'Mesh') for c in ('BP_A_C', 'BP_A_C', 'BP_B_C', 'BP_B_C', 'BP_A_C', 'BP_A_C')]
+    check('  read at the first class, not at the next one, nor when the first is back (it was loaded anew)',
+          said == [False, False, True, True, True, True], said)
+    said = [by('770001|BP_A_C', 'Other'), by('770001|BP_A_C', 'Other'), by('770001|BP_B_C', 'Third'), by('770001|BP_A_C', 'Other')]
+    check('  a name nobody read there before is read; not once another class has been there, whatever name that one read',
+          said == [False, False, False, True], said)
     got = risky()[n1:]
-    check('  one line per change of class: A, B, B, A at one address and name give two lines',
-          len(got) == 2 and got[0].endswith('Mesh on BP_B_C at 0xbbfd1 (770001); Mesh was read there on BP_A_C')
-          and got[1].endswith('Mesh on BP_A_C at 0xbbfd1 (770001); Mesh was read there on BP_B_C'), got)
+    check('  one line per name and change of class: A, B, B, A at one address and name give two lines',
+          len(got) == 3 and 'Other on BP_A_C' in got[2] and got[0].endswith('Mesh on BP_B_C at 0xbbfd1 (770001); Mesh was read there on BP_A_C')
+          and got[1].endswith('Mesh on BP_A_C at 0xbbfd1 (770001); Mesh was read there on BP_A_C'), got)
     by('770002|BP_A_C', 'bHidden'); by('770002|BP_B_C', 'bHidden')
     by('BlueprintGeneratedClass /Game/X.Y_C', 'Mesh'); by('770003|nil', 'Mesh'); by('770003|BP_C_C', 'Mesh')
     check('  bHidden (AActor\'s own, the same live property for every actor class) and keys without an address '
-          'or class name: no line', len(risky()) == n1 + 2, risky()[n1 + 2:])
+          'or class name: no line', len(risky()) == n1 + 3, risky()[n1 + 3:])
+    check('  a read past the kept-pairs cap is still made (nothing is known against it)',
+          (lambda m: (setattr(tr, 'readMax', 0), by('790000|BP_A_C', 'Mesh'), setattr(tr, 'readMax', m))[1])(tr.readMax) is False)
     # caps: kept (address, name) pairs and lines, each saying so once when reached
     keep_max, line_max = tr.readMax, tr.riskyMax
     tr.readMax, tr.riskyMax = tr.readN + 2, tr.riskyN + 2
@@ -465,12 +470,11 @@ def risky_checks(check, L, tmp):
     got = risky()[n1:]
     check('  past the kept-pairs cap: not kept (no line for it later), one line saying so',
           len(full) == 1 and 'pairs kept; later ones are not kept this session' in full[0]
-          and len(got) == 3 and '780000' in got[-1], (full, got[-2:]))
-    for k in range(3):
-        by('780000|BP_C%d_C' % k, 'Mesh')
+          and len(got) == 4 and '780000' in got[-1], (full, got[-2:]))
+    past = [by('780000|BP_C%d_C' % k, 'Mesh') for k in range(3)]
     more = [x for x in text().splitlines() if 'no more risky-read lines this session' in x]
-    check('  past the line cap: one line saying so, then nothing', len(risky()) == n1 + 4 and len(more) == 1,
-          (risky()[n1:], more))
+    check('  past the line cap: one line saying so, then nothing; the reads are skipped all the same',
+          len(risky()) == n1 + 5 and len(more) == 1 and past == [True] * 3, (risky()[n1:], more, past))
     tr.readMax, tr.riskyMax = keep_max, line_max
     cmd(None, t(['1', 'off']))
 

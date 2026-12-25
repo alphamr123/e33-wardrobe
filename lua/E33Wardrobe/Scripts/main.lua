@@ -752,12 +752,14 @@ local function leafName(obj, known)
     return ok and n or nil
 end
 
--- "class address|class name" of a valid object, and its class (false: none). Once per call.
+-- "class address|class path" of a valid object, and its class (false: none). Once per call. The path,
+-- not the name: an option's own copy of an outfit Blueprint has the game's name (audit, 26 Dec).
 TRACE.classKey = function(o)
     return TRACE.once("class", o, function()
         local okc, c = pcall(function() return o:GetClass() end)
         if not okc or not valid(c) then return false end
-        local okk, key = pcall(function() return c:GetAddress() .. "|" .. tostring(leafName(c, true)) end)
+        local okk, key = pcall(function() return c:GetAddress() .. "|" .. tostring(fullPath(c)) end)
+        if okk and TRACE.classAt then pcall(TRACE.classAt, key) end    -- ends what was read there before
         return okk and key or tostring(c), c
     end)
 end
@@ -943,7 +945,7 @@ end
 -- one (bytes 43 00 00 00 04 00 00 00: object index 0x43, serial 4); not confirmed: in the camp's
 -- JMAP every "Face" is an ObjectProperty (book ch 2). The types come from the class itself
 -- (metadata, read once per class). Where UE4SS can't list them, the read goes ahead as before.
-local PROP_TYPES = {}         -- class address|name -> { property name -> type name } (false: can't list)
+local PROP_TYPES = {}         -- class address|path -> { property name -> type name } (false: can't list)
 local function propOf(obj, name, ...)
     if not valid(obj) then return nil end
     local key, c = TRACE.classKey(obj)
@@ -958,7 +960,7 @@ local function propOf(obj, name, ...)
     -- contradict that guess (LoadCompleted, no BeginDestroyed or FinishDestroyed); it stays, cheap.
     -- The explanation now: a stale entry in UE4SS's property cache left by an earlier class at the
     -- same address (meshComponents; book ch 17), supported by both dumps, not proved; TRACE.byName
-    -- logs, before the read below, each read that fits it. A class key in a dump is no proof of a
+    -- finds each read that fits it, and it is skipped. A class key in a dump is no proof of a
     -- read by name: TRACE.classKey is also called by TRACE.outfitActor, meshComponents, isSkinActor
     -- and isWardrobeActor. The alive check runs once per class per game-thread call.
     if not TRACE.once("classAlive", c, function(cl) return alive(cl, true) end) then
@@ -994,7 +996,9 @@ local function propOf(obj, name, ...)
         for i = 1, select("#", ...) do if ty == select(i, ...) then ok = true end end
         if not ok then return nil end
     end
-    pcall(TRACE.byName, key, name)            -- PROBLEMS D1: a line first if this read fits it
+    -- PROBLEMS D1: not read when a leftover entry could answer; the caller hears why it got nothing
+    local okR, risky = pcall(TRACE.byName, key, name)
+    if okR and risky then return nil, "risky" end
     local okv, v = pcall(function() return obj[name] end)
     if okv then return v end
     return nil
@@ -1194,8 +1198,8 @@ local CHAR_OF = {}            -- actor address -> {name = full name, char = char
 -- PC, dialogue stopped appearing while the mod kept re-dressing such copies).
 local SCENE_COPY = {}
 -- Skin actors seen, by address: { a = object, name = full name, char = the character it dresses,
--- charName = its full name } (char only once the skin component's hook linked them: skin actors
--- have no owner). A known skin the game shows again is looked at again. Never read through the
+-- charName = its full name, part = 1 outfit or 2 face, before = the character wears another one now }
+-- (all but a and name only once the skin component's hook linked them: skin actors have no owner). A known skin the game shows again is looked at again. Never read through the
 -- character's properties (BP_CharacterSkinComponent.SpawnedCharacterSkin): at the start of a
 -- battle such a reference can point to an object the game already freed, and UE4SS crashes while
 -- wrapping it (PC dump: IsA inside auto_construct_object), before any check can run.
@@ -1560,7 +1564,7 @@ Wear.recordKey = function(comp, char)
     return tostring(comp:GetAddress()) .. "|" .. tostring(char or "")
 end
 Wear.leaf = function(path) return tostring(path or ""):match("[^%.:]+$") end   -- "....Actor.Body" -> "Body"
-Wear.bp = {}                    -- record key -> { mesh = path an option's outfit Blueprint put on, comp = full path }
+Wear.bp = {}                    -- record key -> { mesh = path an option's outfit Blueprint put on, comp = full path, skin = by an outfit actor }
 Wear.filled = {}                -- record key -> { slot = full name of what fillSlots put into it }
 -- A picked variant's texture the mod just put into an empty link (fillEmpty, fillSlots) shows: it
 -- counts as on screen. (17 Nov evening: "10/10; 2 not used ... Lune_Body_Basecolor-<suffix>", though
@@ -2179,8 +2183,8 @@ local NAMED = { "Body", "Face", "Hair", "Eyebrows", "Eyelashes", "Beard", "Musta
 -- the key a class's address and a name index, the value the pointer the fault read through, whose
 -- memory no longer held a property (very likely freed and reused), while the class was loaded and
 -- not being destroyed (its object flags). So very likely an earlier class at the same address left
--- a stale entry for that name (book ch 2 and 17): supported by both dumps, not proved (TRACE.byName
--- logs each read that fits it). K2_GetComponentsByClass still makes UE4SS look up a property of
+-- a stale entry for that name (book ch 2 and 17): supported by both dumps, not proved (reads that
+-- fit it are skipped: TRACE.byName). K2_GetComponentsByClass still makes UE4SS look up a property of
 -- that name first (a miss), then the native function; it avoids a hit on a Blueprint-defined property,
 -- where the 14:52 crash faulted (the Body step listed the class's properties, no Body; Face crashed).
 -- That this is enough is a guess. No archived camp visit since the change has crashed (book
@@ -2211,7 +2215,7 @@ TRACE.outfitActor = function(a)
     return r
 end
 local function meshComponents(actor)
-    local list, seen = {}, {}
+    local list, seen, noBody, noPart = {}, {}, false, nil
     local function add(name, c)
         if valid(c) then
             local a = c:GetAddress()
@@ -2228,8 +2232,10 @@ local function meshComponents(actor)
             local types = PROP_TYPES[key]
             if not (type(types) == "table" and types[n] ~= "ObjectProperty") then
                 step("components: property " .. n)
-                local c = propOf(actor, n, "ObjectProperty")
+                local c, risky = propOf(actor, n, "ObjectProperty")
                 if c ~= nil then add(n, c) end
+                if risky and n == "Body" then noBody = true
+                elseif risky then noPart = noPart or {} noPart[n] = true end
             end
         end
     end
@@ -2238,6 +2244,34 @@ local function meshComponents(actor)
         step("components: K2_GetComponentsByClass")
         local ok, arr = pcall(function() return actor:K2_GetComponentsByClass(meshCls) end)
         for _, c in ipairs(ok and arrayItems(arr) or {}) do add(nil, c) end
+    end
+    if noBody then                              -- its Body wasn't read: which component is it?
+        local known, b = false, nil
+        for _, e in ipairs(list) do known = known or e.name == "Body" end
+        if not known then b = TRACE.findBody(actor, list) end
+        if b then
+            local a = b:GetAddress()
+            if seen[a] then
+                for _, e in ipairs(list) do if e.comp:GetAddress() == a then e.name = "Body" end end
+            else
+                add("Body", b)
+            end
+        end
+    end
+    -- Face, hair, ... that weren't read: the walking character's own components of those names (audit,
+    -- 26 Dec: a hair mod showed only after the next full pass). Only by name: which of its run-time
+    -- named components is the face isn't known here, so such a face waits for the next full pass. An
+    -- outfit actor (it lists a Body) holds no more than the face; the hair is the face actor's.
+    local pawn = noPart and TRACE.pawnOf(actor)
+    if pawn and valid(meshCls) then
+        local types = PROP_TYPES[TRACE.classKey(actor)]
+        if type(types) == "table" and types.Body then noPart = { Face = noPart.Face } end
+        step("parts of a skin actor: K2_GetComponentsByClass of its pawn")
+        local ok, arr = pcall(function() return pawn:K2_GetComponentsByClass(meshCls) end)
+        for _, c in ipairs(ok and arrayItems(arr) or {}) do
+            local n = valid(c) and leafName(c, true)
+            if n and noPart[n] then add(n, c) end
+        end
     end
     local rank = {}
     for i, n in ipairs(NAMED) do rank[n] = i end
@@ -2403,6 +2437,79 @@ local WEAR_COMPS = { Body = true, CharacterMesh0 = true }
 -- before a worn mesh replaced it: { path, obj, mats, snaps, names, comp, set, at, resets, gaveUp }
 local FORCED_FROM = {}
 TRACE.looked = {}             -- body component address -> { char, why }: looks since the last pass began
+
+-- The walking character (or other pawn) that wears this skin or face actor now: linked by the skin
+-- component's hook, not followed by another one there, and both still the same objects. (The outfits
+-- of before stay in the game's pool with their links; one that shares its mesh with the outfit worn
+-- now, Lune's Chic and Sciel's, took the other character's body: audit, 26 Dec, in the mock.)
+TRACE.pawnOf = function(actor)
+    local k = valid(actor) and KNOWN_SKINS[actor:GetAddress()]
+    if k and k.char and not k.before and k.charName and fullPath(actor) == k.name:match("^%S+%s+(.+)$")
+       and alive(k.char) and fullPath(k.char) == k.charName:match("^%S+%s+(.+)$") then return k.char end
+    return nil
+end
+
+-- The body of a skin actor whose Body property must not be read (TRACE.byName). Without it Wear would
+-- leave the walking character undressed after a party swap: that body has a run-time name, and only
+-- the property says which component it is. So by the mesh: the outfit's own Blueprint says which mesh
+-- its body has; the component that shows it, an option's version of it, or what the mod put over it, is
+-- the body. First among the actor's own components (own), then among those of the character that wears
+-- it now. Only when exactly one fits: another character's body must not be dressed. PC, 17 Nov to 25 Dec:
+-- right in all 5 saved reports with a body on the walking character, but these are only two outfits
+-- (Lune's Chic, Verso's Chic). An outfit class without a Body template of its own would make UE4SS
+-- search every object: none of the game's 102 is (audit, from the paks).
+TRACE.findBody = function(actor, own)
+    local key, c = TRACE.classKey(actor)
+    local t = c and classTemplates(c, { "Body" }).Body
+    local tm = t and getMesh(t)
+    local want = tm and pkgPath(tm)
+    local found, n = nil, 0
+    if want then
+        want = want:lower()
+        local wantOrig = (TO_ORIGINAL[want] or want):lower()     -- its Blueprint can be an option's own copy
+        local function fits(comp)
+            if not alive(comp) or not isA(comp, "/Script/Engine.SkeletalMeshComponent") then return false end
+            local m = getMesh(comp, true)
+            local p = m and pkgPath(m)
+            if not p then return false end
+            p = p:lower()
+            local addr, leaf = tostring(comp:GetAddress()) .. "|", Wear.leaf(fullPath(comp))
+            local function outfits(q)                        -- the outfit's mesh, or one put in its place
+                q = (TO_ORIGINAL[q:lower()] or q):lower()
+                if q == wantOrig then return true end
+                for k, r in pairs(Wear.bp) do                -- by an option's own outfit Blueprint
+                    if k:sub(1, #addr) == addr and Wear.leaf(r.comp) == leaf
+                       and (TO_ORIGINAL[r.mesh:lower()] or r.mesh):lower() == q then return true end
+                end
+                return false
+            end
+            if outfits(p) then return true end
+            for k, r in pairs(FORCED_FROM) do                -- a worn mesh: what it was put over
+                if k:sub(1, #addr) == addr and r.set and r.set:lower() == p and Wear.leaf(r.comp) == leaf
+                   and r.path and outfits(r.path) then return true end
+            end
+            return false
+        end
+        for _, e in ipairs(own) do if fits(e.comp) then found, n = e.comp, n + 1 end end
+        local pawn = n == 0 and TRACE.pawnOf(actor)
+        if pawn then
+            step("body of a skin actor: K2_GetComponentsByClass of its pawn")
+            local meshCls = cls("/Script/Engine.MeshComponent")
+            local ok, arr = pcall(function() return pawn:K2_GetComponentsByClass(meshCls) end)
+            for _, comp in ipairs(ok and arrayItems(arr) or {}) do
+                if fits(comp) then found, n = comp, n + 1 end
+            end
+        end
+    end
+    if n == 1 then return found end
+    TRACE.noBody = TRACE.noBody or {}
+    if not TRACE.noBody[key] then               -- once per class
+        TRACE.noBody[key] = true
+        live("  %s: its body is not known without that read (%s): left as it is", tostring(leafName(actor)),
+            not want and "its Blueprint names no mesh" or n .. " components show " .. tostring(want:match("[^/]+$")))
+    end
+    return nil
+end
 local WORN = {}               -- character -> { path = original path of the body mesh shown, under = worn-over path, skin = bool }
 
 -- doneComps (optional): components already handled in this pass. The game's swap policy shares
@@ -2504,9 +2611,14 @@ local function applyToActor(actor, doneComps)
         local bpKey = Wear.recordKey(comp, cchar)
         local bpRec = Wear.bp[bpKey]
         if bpRec and Wear.leaf(bpRec.comp) ~= Wear.leaf(fullPath(comp)) then bpRec, Wear.bp[bpKey] = nil, nil end
-        if bpRec and not newMesh and not templates and mesh and not (force and WEAR_COMPS[e.name]) then
-            Wear.bp[bpKey] = nil
+        -- What was put on through an outfit actor comes off through one: the walking character has the
+        -- same body but no part of its own to go back to, and a look at it dropped the record that
+        -- TRACE.findBody needs (audit, 26 Dec: the option then stayed on). The record stays until then,
+        -- also while another mesh is worn over it.
+        if bpRec and not newMesh and not templates and mesh and not (force and WEAR_COMPS[e.name])
+           and (skinActor or not bpRec.skin) then
             if mp and mp:lower() == bpRec.mesh:lower() then
+                Wear.bp[bpKey] = nil
                 local vm = vanillaMesh(e.name)
                 local vp, vname
                 if valid(vm) then vp, vname = pkgPath(vm, true) end
@@ -2701,7 +2813,7 @@ local function applyToActor(actor, doneComps)
         end
         local defaults = mesh and meshDefaults(mesh) or {}
         if meshChanged and why == "the variant's skin Blueprint" then
-            Wear.bp[bpKey] = { mesh = mp, comp = fullPath(comp) }
+            Wear.bp[bpKey] = { mesh = mp, comp = fullPath(comp), skin = skinActor }
         end
         local tmplSlots = {}                    -- slots whose material the option's Blueprint sets
         if tmpl then
@@ -2778,12 +2890,12 @@ local function applyToActor(actor, doneComps)
 end
 
 local SKIN_CLASSES = { "BP_CharacterSkinBase_C", "BP_CharacterFaceBase_C", "BP_CineCharacter_Main_C" }
-local SKIN_OF_CLASS = {}      -- class address|name -> bool
+local SKIN_OF_CLASS = {}      -- class address|path -> bool
 
 isSkinActor = function(a)
     step("skin class check")
     if not valid(a) then return false end
-    local addr, c = TRACE.classKey(a)          -- an unloaded class's address can be reused: with its name
+    local addr, c = TRACE.classKey(a)          -- an unloaded class's address can be reused: with its path
     if not addr then return false end
     if SKIN_OF_CLASS[addr] ~= nil then return SKIN_OF_CLASS[addr] end
     local result, s = false, c
@@ -2800,7 +2912,7 @@ isSkinActor = function(a)
     return result
 end
 
-local EXTRA_CLASS = {}         -- class address|name -> true: non-skin actors seen showing a replaced mesh
+local EXTRA_CLASS = {}         -- class address|path -> true: non-skin actors seen showing a replaced mesh
 
 -- Party characters that aren't skin actors are otherwise only known once a pass has seen one
 -- showing a replaced mesh, and passes don't run when a battle starts (PC, 15 Oct: with an outfit mod worn
@@ -3166,9 +3278,9 @@ local function runApply()
         forEachMappedMeshOwner(function(a)
             if seen[a:GetAddress()] then return end
             seen[a:GetAddress()] = true
-            local okc, c = pcall(function() return a:GetClass() end)
-            if okc and valid(c) then
-                EXTRA_CLASS[c:GetAddress() .. "|" .. tostring(leafName(c))] = true
+            local key, c = TRACE.classKey(a)
+            if key then
+                EXTRA_CLASS[key] = true
                 EXTRA_CLASS._names = EXTRA_CLASS._names or {}
                 if leafName(c) then EXTRA_CLASS._names[leafName(c)] = true end
             end
@@ -5055,14 +5167,17 @@ SPAWN.linked = function(c, b, f, names)         -- in the loop, a tick after the
     if owner and alive(b) then
         local okN, ownerName = pcall(function() return owner:GetFullName() end)
         local char = normChar(Fix.nameOf(owner)) or characterOf(b)
-        for _, a in ipairs({ b, f }) do
+        for i, a in ipairs({ b, f }) do
             if alive(a) then
                 local addr = a:GetAddress()
                 local k = KNOWN_SKINS[addr]
                 if a == b and k and SPAWN.same(k) then shownAgain = true end
                 local okA, n = pcall(function() return a:GetFullName() end)
                 if okA and n then
-                    KNOWN_SKINS[addr] = { a = a, name = n, char = owner, charName = okN and ownerName or nil }
+                    for _, e in pairs(KNOWN_SKINS) do      -- the outfit (1) or face (2) it had before
+                        if e.part == i and okN and e.charName == ownerName then e.before = true end
+                    end
+                    KNOWN_SKINS[addr] = { a = a, name = n, char = owner, charName = okN and ownerName or nil, part = i }
                     if char then CHAR_OF[addr] = { name = n, char = char } end
                     if TRACE.memo and TRACE.memo.char then TRACE.memo.char[addr] = nil end
                 end
@@ -5875,13 +5990,17 @@ end) end
 -- a class that was loaded and not being destroyed. The explanation: an earlier class at the same
 -- address left the cache entry for that name. Supported by both dumps, not proved. propOf calls
 -- this right before each read by name: when the name was read at this class address earlier this
--- session on a class with another name, one live line first (live flushes it, so it outlasts a
--- crash in the read). A crash right after such a line, same address and name, would strongly
--- support the explanation; a crash of this kind with none would rule it out for the mod's own
--- reads, but not for other mods' lookups, a class reloaded under its own name, pairs past readMax,
--- lines past riskyMax, or a restart of the Lua mods (it empties readAt, not UE4SS's cache). The
--- address in hex (as in a dump's registers) and decimal (as in the class keys in its memory).
--- Logging only: nothing is skipped. Plain Lua on the class key propOf has already made: no engine
+-- session and another class has been there since, the answer is true and propOf doesn't read it (one
+-- live line per name and class). Until 26 Dec 2026 such reads were only logged; the first ones seen
+-- (PC, 01:20:08, Gestral Village: Face, Hair, ... of Sciel's outfit class where Monoco's face class had
+-- been) did not crash, so a leftover entry doesn't break every time. A name read there by the class
+-- before stays skipped for good, also when that class is back: it was loaded anew, the entry is older.
+-- Any class the mod looks at there counts (TRACE.classKey), whether it reads it by name or not.
+-- A crash of this kind right after a skipped read would speak against the explanation. Not covered:
+-- other mods' lookups, a class reloaded from its own path with no other class seen there in between,
+-- pairs past readMax, or a restart of the Lua mods (it empties readAt, not UE4SS's cache). The address
+-- in hex (as in a dump's registers) and decimal (as in the class keys in its memory). What a skipped read costs:
+-- meshComponents. Plain Lua on the class key propOf has already made: no engine
 -- call. bHidden is left out: the mod reads it on actors only, so every entry the mod makes for it
 -- is AActor's own, live property. Every other read of a name a Blueprint class may declare goes
 -- through propOf (cleanCine's write follows its read). Not recorded: direct reads of native names
@@ -5890,34 +6009,46 @@ end) end
 -- anyway, and the name recorded even if the class lacks it: a needless line is possible, never a
 -- missed one. At most readMax (address, name) pairs are kept and riskyMax lines written; each
 -- says so once.
-TRACE.readAt, TRACE.readN, TRACE.readMax, TRACE.riskyN, TRACE.riskyMax = {}, 0, 8192, 0, 200
-TRACE.byName = function(key, name)
+TRACE.readAt, TRACE.readN, TRACE.readMax, TRACE.riskyN, TRACE.riskyMax = {}, 0, 65536, 0, 200
+TRACE.classAt = function(key)                   -- what is kept of a class address, and the key's parts
     local addr, cname = tostring(key):match("^(%d+)|(.+)$")
-    if not addr or cname == "nil" or name == "bHidden" then return end
-    local at = TRACE.readAt[addr]
-    local was = at and at[name]
-    if was == cname then return end
-    if was == nil then
-        if TRACE.readN >= TRACE.readMax then
-            if TRACE.readN == TRACE.readMax then
-                TRACE.readN = TRACE.readN + 1
-                live("risky-read check: %d (address, name) pairs kept; later ones are not kept this session",
-                    TRACE.readMax)
-            end
-            return
+    if not addr or cname == "nil" then return nil end
+    local at = TRACE.readAt[addr]               -- { cls, names read by it, old: name -> class before, said }
+    if at and at.cls ~= cname then              -- another class now: every entry there is a leftover
+        for n in pairs(at.names) do at.old[n] = at.cls end
+        at.cls, at.names, at.said = cname, {}, {}
+    end
+    return addr, cname, at
+end
+TRACE.byName = function(key, name)              -- true: a leftover entry could answer, don't read
+    local addr, cname, at = TRACE.classAt(key)
+    if not addr or name == "bHidden" then return false end
+    if at and at.old[name] then
+        if at.said[name] then return true end
+        at.said[name], TRACE.riskyN = true, TRACE.riskyN + 1  -- one line per change of class
+        if TRACE.riskyN <= TRACE.riskyMax then
+            local n, now, was = math.tointeger(tonumber(addr)), cname, at.old[name]
+            local a, b = now:match("[^.]+$"), was:match("[^.]+$")
+            if a ~= b or now == was then now, was = a, b end      -- names; paths when only they differ
+            live("risky read skipped: %s on %s at %s (%s); %s was read there on %s", name, now,
+                n and string.format("0x%x", n) or "?", addr, name, was)
+        elseif TRACE.riskyN == TRACE.riskyMax + 1 then
+            live("no more risky-read lines this session (%d written); such reads are still skipped", TRACE.riskyMax)
         end
-        if not at then at = {} TRACE.readAt[addr] = at end
-        at[name], TRACE.readN = cname, TRACE.readN + 1
-        return
+        return true
     end
-    at[name], TRACE.riskyN = cname, TRACE.riskyN + 1          -- one line per change of class
-    if TRACE.riskyN <= TRACE.riskyMax then
-        local n = math.tointeger(tonumber(addr))
-        live("risky read: %s on %s at %s (%s); %s was read there on %s", name, cname,
-            n and string.format("0x%x", n) or "?", addr, name, was)
-    elseif TRACE.riskyN == TRACE.riskyMax + 1 then
-        live("no more risky-read lines this session (%d written)", TRACE.riskyMax)
+    if at and at.names[name] then return false end
+    if TRACE.readN >= TRACE.readMax then
+        if TRACE.readN == TRACE.readMax then
+            TRACE.readN = TRACE.readN + 1
+            live("risky-read check: %d (address, name) pairs kept; later ones are not kept this session",
+                TRACE.readMax)
+        end
+        return false
     end
+    if not at then at = { cls = cname, names = {}, old = {}, said = {} } TRACE.readAt[addr] = at end
+    at.names[name], TRACE.readN = true, TRACE.readN + 1
+    return false
 end
 
 -- The build: VERSION stays the same between releases, so the ready line, report.txt and dump.txt

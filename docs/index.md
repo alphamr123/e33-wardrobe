@@ -126,6 +126,7 @@ Written by `scripts/gen_index.py` from the code. Do not edit by hand: run `pytho
 | `tests/test_lua_redesign.py` | The redesign-B probe in main.lua: reading the outfit the game asks for, coverage of new skins, the variants' own Blueprints, and the two swap tests … |
 | `tests/test_lua_scenes.py` | Recorded scenes of the real game, played against main.lua (needs lupa) |
 | `tests/test_lua_selftest.py` | The mod's in-game self-test (console "wardrobe test"), run on the recorded camp of game_scenes.txt (needs lupa) |
+| `tests/test_lua_stale_read.py` | Reads by name that a leftover entry in UE4SS's property cache could break are skipped (needs lupa) |
 | `tests/test_lua_switching.py` | Live-switching material regressions (needs lupa) |
 | `tests/test_mixer.py` | Scenario tests for e33_mixer on a fake library (run: python -I tests/test_mixer.py) |
 | `tests/test_previews.py` | Preview tests: swatches from real cooked textures, saved looks, screenshot serving, VT tiles |
