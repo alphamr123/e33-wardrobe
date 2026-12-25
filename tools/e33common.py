@@ -211,6 +211,48 @@ def lua_build_id(scripts):
     return f'{h:016x}'[:12]
 
 
+def lua_version(main_lua):
+    """VERSION of the in-game menu in this main.lua; None without one or when it can't be read."""
+    try:
+        with open(main_lua, encoding='utf-8', errors='replace') as f:
+            m = re.search(r'^\s*local\s+VERSION\s*=\s*"([^"]+)"', f.read(20000), re.M)
+        return m.group(1) if m else None
+    except OSError:
+        return None
+
+
+def menu_state(template, lua_dir):
+    """The in-game menu in lua_dir against the one in template (both E33Wardrobe folders):
+      missing      no main.lua there
+      incomplete   the same VERSION, and its menu.lua is gone: it can't run
+      same         the same build
+      older        a lower VERSION (or a main.lua without one, from before versions)
+      newer        a higher VERSION
+      other        the same VERSION, another build. Fix builds keep VERSION, so nothing says which of
+                   the two is newer (file times don't: a zip, git and a copy each set their own)
+    newer and other are never written over without asking: see e33_relocate.install_lua."""
+    new, old = os.path.join(template, 'Scripts'), os.path.join(lua_dir, 'Scripts')
+    if not os.path.isfile(os.path.join(old, 'main.lua')):
+        return 'missing'
+    build = lua_build_id(old)
+    if build is None:
+        return 'other'                      # can't be read now: no telling what it is
+    if build == lua_build_id(new):
+        return 'same'
+
+    def numbers(scripts):
+        n = [int(x) for x in re.findall(r'\d+', lua_version(os.path.join(scripts, 'main.lua')) or '')]
+        while n and n[-1] == 0:             # 1.4 is 1.4.0
+            n.pop()
+        return n
+    a, b = numbers(old), numbers(new)
+    if a != b:
+        return 'newer' if a > b else 'older'
+    if os.path.isfile(os.path.join(new, 'menu.lua')) and not os.path.isfile(os.path.join(old, 'menu.lua')):
+        return 'incomplete'
+    return 'other'
+
+
 def app_fingerprint(root):
     """The app's build id: the first 12 hex digits of SHA-256 over the tools' sources (tools/ and
     FINGERPRINT_FILES, as code_fingerprint) and the app's own (APP_SOURCES: every file but

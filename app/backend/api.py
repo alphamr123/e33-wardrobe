@@ -206,7 +206,7 @@ class Api:
         if lua:
             menu = paths.menu_info(lua)
         else:
-            menu = {'installed': False, 'version': None, 'build': None, 'update': False,
+            menu = {'installed': False, 'version': None, 'build': None, 'update': False, 'state': 'missing',
                     'bundled': paths.lua_version(os.path.join(paths.lua_template(), 'Scripts', 'main.lua')),
                     'bundled_build': paths.lua_build(os.path.join(paths.lua_template(), 'Scripts'))}
         return {
@@ -762,7 +762,9 @@ class Api:
     # ------------------------------------------------------------------ the in-game menu
 
     @api_method
-    def install_menu(self):
+    def install_menu(self, replace=False):
+        """replace: the player agreed to put this app's menu over a newer one, or over another build of
+        the same version; without it such a menu stays and the answer says so."""
         if not self._game:
             return {'ok': False, 'error': NO_GAME, 'state': self.get_state()}
         u = paths.ue4ss_info(self._game['root'])
@@ -776,8 +778,14 @@ class Api:
         if not os.path.isfile(os.path.join(template, 'Scripts', 'main.lua')):
             return {'ok': False, 'error': 'The menu files are missing from the app. Reinstall the app.',
                     'state': self.get_state()}
+        m = paths.menu_info(lua)
+        if m['state'] in ('newer', 'other') and replace is not True:
+            what = 'newer than' if m['state'] == 'newer' else 'another build than'
+            return {'ok': False, 'kept': True, 'state': self.get_state(),
+                    'error': f"The installed menu ({m['version']}, build {m['build'] or 'unknown'}) is {what} the one in "
+                             f"this app ({m['bundled']}, build {m['bundled_build'] or 'unknown'}). It was left as it is."}
         os.makedirs(os.path.join(lua, 'Scripts'), exist_ok=True)
-        R.install_lua(template, lua)
+        R.install_lua(template, lua, replace is True)
         vl = os.path.join(lua, 'Scripts', 'variants.lua')
         if not os.path.isfile(vl):
             reg = paths.read_json(os.path.join(lua, 'wardrobe_registry.json'), [])

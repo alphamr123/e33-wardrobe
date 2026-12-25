@@ -1016,8 +1016,88 @@ def main():
         shutil.rmtree(tmpF, ignore_errors=True)
     check('fixes.json: a mod name with a lone surrogate is saved (as \\ud800) and read back; other names stay UTF-8',
           fxF == {'M\ud800\u03a9': {'disabled': True}} and b'"M\\ud800\xce\xa9"' in rawF, ascii((fxF, rawF[-120:])))
+    menu_kept(check)
     print(f'\n{fails} failure(s)')
     return 1 if fails else 0
+
+
+def menu_kept(check):
+    """install_lua: a menu that isn't older than the template is never replaced unless told to."""
+    import e33common
+    state = getattr(e33common, 'menu_state', lambda t, d: 'no menu_state')
+    tmp = tempfile.mkdtemp(prefix='e33menu_')
+    here = lambda *p: os.path.join(tmp, *p)
+
+    def put(d, version, body='', menu='-- menu\n'):
+        shutil.rmtree(here(d), ignore_errors=True)
+        os.makedirs(here(d, 'Scripts'))
+        for f, t in (('main.lua', (f'local VERSION = "{version}"\n' if version else '') + body), ('menu.lua', menu)):
+            if t is not None:
+                with open(here(d, 'Scripts', f), 'w', encoding='utf-8', newline='\n') as h:
+                    h.write(t)
+
+    def files(d):
+        return {f: open(here(d, 'Scripts', f), 'rb').read() for f in ('main.lua', 'menu.lua') if os.path.isfile(here(d, 'Scripts', f))}
+
+    def install(**k):
+        try:
+            return e33_relocate.install_lua(here('app'), here('game'), **k)
+        except TypeError:
+            return 'no replace argument'
+    try:
+        put('app', '1.4.0', '-- the app\'s\n', '-- the app\'s menu\n')
+        open(here('app', 'enabled.txt'), 'w').close()
+        # what is installed, the state, replaced?
+        for name, args, want, replaced in (
+                ('an older version', ('1.3.1', '-- old\n'), 'older', True),
+                ('1.10.0 (newer than 1.4.0, though it sorts before it as text)', ('1.10.0',), 'newer', False),
+                ('1.4 with other text (the same version as 1.4.0)', ('1.4', '-- x\n'), 'other', False),
+                ('a newer version', ('1.4.1', '-- new\n'), 'newer', False),
+                ('a newer version whose menu.lua is gone', ('1.4.1', '', None), 'newer', False),
+                ('the same version, main.lua changed', ('1.4.0', '-- a fix\n', '-- the app\'s menu\n'), 'other', False),
+                ('the same version, only menu.lua changed', ('1.4.0', '-- the app\'s\n', '-- a fix\n'), 'other', False),
+                ('the same version, menu.lua gone', ('1.4.0', '-- the app\'s\n', None), 'incomplete', True),
+                ('a main.lua from before versions', (None, '-- very old\n'), 'older', True)):
+            put('game', *args)
+            was, st, n = files('game'), state(here('app'), here('game')), install()
+            now = files('game')
+            check(f'menu installed: {name}: {want}, ' + ('replaced' if replaced else 'kept, nothing written'),
+                  st == want and (now == files('app') if replaced else now == was and n == 0
+                                  and sorted(os.listdir(here('game'))) == ['Scripts']), (st, n, now))
+        put('game', '1.4.1', '-- new\n')
+        install(replace=True)
+        check('  replace=True (the player said yes) puts the app\'s in', files('game') == files('app'), files('game'))
+        check('  then it is the same', state(here('app'), here('game')) == 'same', state(here('app'), here('game')))
+        with open(here('game', 'Scripts', 'main.lua'), 'wb') as h:
+            h.write(files('app')['main.lua'].replace(b'\n', b'\r\n'))
+        check('  also with CRLF line ends', state(here('app'), here('game')) == 'same', state(here('app'), here('game')))
+        shutil.rmtree(here('game'))
+        check('no menu: missing, and it is installed', state(here('app'), here('game')) == 'missing'
+              and install() == 3 and files('game') == files('app'), files('game') if os.path.isdir(here('game')) else None)
+        # a copy that stops half way (the game or an editor holds a file): the next run finishes it
+        for stuck in ('menu.lua', 'main.lua'):
+            put('game', '1.3.1', '-- old\n', '-- old menu\n')
+            real = os.replace, os.remove
+
+            def held(path, *a):
+                if str(path).endswith(stuck) or a and str(a[0]).endswith(stuck):
+                    raise PermissionError(13, 'in use', path)
+                return real[0](path, *a) if a else real[1](path)
+            os.replace = os.remove = held
+            try:
+                install()
+                stopped = False
+            except OSError:
+                stopped = True
+            finally:
+                os.replace, os.remove = real
+            half, left = files('game'), [f for f in os.listdir(here('game', 'Scripts')) if f.endswith('.new')]
+            install()
+            check(f'  {stuck} in use while updating: an error, no file lost, and the next run finishes the update',
+                  stopped and len(half) == 2 and not left and files('game') == files('app')
+                  and sorted(os.listdir(here('game', 'Scripts'))) == ['main.lua', 'menu.lua'], (stopped, left, half, files('game')))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == '__main__':

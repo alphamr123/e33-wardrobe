@@ -86,6 +86,14 @@ Mod Mixer (repository only, not in the release download):
   priority box and docs/MIXER.md say the same.
 
 App:
+- Adding or reinstalling a mod no longer puts the app's own in-game menu over a newer one. It copied its
+  menu every time, whatever was installed: on 25 Dec the 1.3.1 app put its October menu over a 1.4.0
+  build. An older menu is still updated. A newer one stays, and so does another build of the same
+  version, since fix builds keep the version number and nothing says which is newer. Setup shows which
+  it is, and its button is then "Replace...", which asks first. The relocator does the same on its own
+  and says "Lua mod: kept the installed menu ..." in its log.
+- An update of the menu that stops half way (a file in use) no longer leaves a file missing, and the
+  next one finishes it.
 - The live monitor warns when some of a character's bodies don't show the picks ("not dressed:" in
   live_log.txt), and clears the warning after a pass that dresses them all.
 - The Mods tab says why an option lost a link, as the relocator does: the file is in neither the
@@ -134,7 +142,8 @@ In-game menu:
   showed nothing (13 colours and a material option for Sciel that show only on their own mod's outfits).
 - The self-test now tries an option that shows nothing alone once more, on an outfit of its own mod (same group, for
   example "Lace dress"). If the outfit uses what the option replaces and it still doesn't show, that is a problem.
-  A missing file is said of the option whose it is, in every run. Tested in the mock only.
+  In game on 25 Dec: 94 options, all ok, those 14 on an outfit of their mod. A missing file is said of the option
+  whose it is, in every run (that part is tested in the mock only).
 - An option whose texture or material file is gone read "1/1" in the menu and the log; it reads 0/1 now, and the menu
   says that its files could not be loaded. And an option
   no longer counts as shown because of a material that was just being taken off. Both found by the self-test's tests.

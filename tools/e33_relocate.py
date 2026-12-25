@@ -147,30 +147,53 @@ def default_lua_dir(paks):
     return os.path.join(binaries, plat, 'ue4ss', 'Mods', 'E33Wardrobe')
 
 
-def install_lua(template, lua_dir):
-    """Copy the Lua mod, writing only files that are missing or different. A file is replaced by
-    removing it first, so a copy installed by a mod manager as a hard link is never written
-    through. The user's config.lua and the generated variants.lua are left alone."""
+def install_lua(template, lua_dir, replace=False):
+    """Copy the Lua mod, writing only files that are missing or different. An installed menu that is
+    newer than the template's, or another build of the same version, is left as it is, every file of
+    it, unless replace is set (the player said so): adding a mod must never put an older menu back.
+    A file is replaced by moving a copy over it, so a copy installed by a mod manager as a hard link is
+    never written through and a file in use keeps its old text. main.lua, which has the version, comes
+    last: a copy that stops half way is still an older menu, and the next run finishes it. The user's
+    config.lua and the generated variants.lua are left alone."""
+    if not replace and e33common.menu_state(template, lua_dir) in ('newer', 'other'):
+        return 0
     keep = {'variants.lua', 'config.lua'}
+    files = [(dp, f) for dp, _ds, fs in os.walk(template) for f in fs
+             if f not in keep and (f == 'enabled.txt' or not f.endswith(('.txt', '.json')))]
     changed = 0
-    for dp, _ds, fs in os.walk(template):
-        rel = os.path.relpath(dp, template)
-        for f in fs:
-            if f in keep or f.endswith(('.txt', '.json')) and f != 'enabled.txt':
-                continue
-            src, dst = os.path.join(dp, f), os.path.normpath(os.path.join(lua_dir, rel, f))
-            try:
-                with open(src, 'rb') as a, open(dst, 'rb') as b:
-                    if a.read() == b.read():
-                        continue
-            except OSError:
-                pass
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            if os.path.exists(dst):
-                os.remove(dst)
-            shutil.copy2(src, dst)
-            changed += 1
+    for dp, f in sorted(files, key=lambda x: (x[1] == 'main.lua', x)):
+        src, dst = os.path.join(dp, f), os.path.normpath(os.path.join(lua_dir, os.path.relpath(dp, template), f))
+        try:
+            with open(src, 'rb') as a, open(dst, 'rb') as b:
+                if a.read() == b.read():
+                    continue
+        except OSError:
+            pass
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        try:
+            shutil.copy2(src, dst + '.new')
+            os.replace(dst + '.new', dst)
+        except OSError:
+            if os.path.exists(dst + '.new'):
+                os.remove(dst + '.new')
+            raise
+        changed += 1
     return changed
+
+
+def menu_kept_line(template, lua_dir):
+    """What the log says when install_lua leaves the installed menu alone; None when it doesn't."""
+    state = e33common.menu_state(template, lua_dir)
+    if state not in ('newer', 'other'):
+        return None
+
+    def name(d):
+        s = os.path.join(d, 'Scripts')
+        return (f"{e33common.lua_version(os.path.join(s, 'main.lua')) or 'unknown version'} "
+                f"(build {e33common.lua_build_id(s) or 'unknown'})")
+    why = 'newer than' if state == 'newer' else 'another build than'
+    return (f'Lua mod: kept the installed menu {name(lua_dir)}; it is {why} the one that comes with this '
+            f'tool, {name(template)}')
 
 
 def retoc_version(retoc):
@@ -1639,8 +1662,11 @@ def _main(argv, tee):
     if lua_dir:
         os.makedirs(os.path.join(lua_dir, 'Scripts'), exist_ok=True)
         if os.path.isdir(LUA_TEMPLATE):
+            kept = menu_kept_line(LUA_TEMPLATE, lua_dir)
             n = install_lua(LUA_TEMPLATE, lua_dir)
-            if n:
+            if kept:
+                print(kept)
+            elif n:
                 print(f'Lua mod: {n} file(s) installed or updated')
         with e33fixes.LOCK:
             registry = update_registry(os.path.join(lua_dir, 'wardrobe_registry.json'), mods_out, bool(a.only))

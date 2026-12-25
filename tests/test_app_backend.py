@@ -162,7 +162,7 @@ def test_ue4ss_and_menu(root, gp_root):
     m = paths.menu_info(lua)
     bundled_build = getattr(paths, 'lua_build', lambda d: 'no lua_build')(os.path.join(ROOT, 'lua', 'E33Wardrobe', 'Scripts'))
     check('menu not installed yet', m == {'installed': False, 'version': None, 'build': None, 'bundled': bundled,
-                                          'bundled_build': bundled_build, 'update': False}, m)
+                                          'bundled_build': bundled_build, 'update': False, 'state': 'missing'}, m)
     touch(os.path.join(lua, 'Scripts', 'main.lua'), '-- old\nlocal MOD = "E33Wardrobe"\nlocal VERSION = "1.0.0"   -- x\n')
     m = paths.menu_info(lua)
     check('menu installed: its version from main.lua, the bundled one, and an update offered',
@@ -897,6 +897,26 @@ def test_api_basics(root):
           and os.path.isfile(os.path.join(lua, 'enabled.txt')), r)
     touch(os.path.join(lua, 'Scripts', 'variants.lua'), '-- mine\nreturn { 1 }\n')
     b.install_menu()
+    ours = {f: open(os.path.join(ROOT, 'lua', 'E33Wardrobe', 'Scripts', f), 'rb').read() for f in ('main.lua', 'menu.lua')}
+    there = lambda: {f: open(os.path.join(lua, 'Scripts', f), 'rb').read() for f in ours}
+    check('  its state: the same build as the app\'s', b.get_state()['menu'].get('state') == 'same' and there() == ours)
+    for state, text in (('newer', b'local VERSION = "99.0.0"\n'), ('other', ours['main.lua'] + b'\n-- a fix\n')):
+        with open(os.path.join(lua, 'Scripts', 'main.lua'), 'wb') as f:
+            f.write(text)
+        was, m = there(), b.get_state()['menu']
+        r = b.install_menu()
+        check(f'install_menu over a menu that is {state}: refused with the reason, nothing written, no update offered',
+              r['ok'] is False and r.get('kept') is True and there() == was and m.get('state') == state and not m['update']
+              and 'left as it is' in r['error'] and m['build'] in r['error'] and m['bundled_build'] in r['error'], (r, m))
+        check('  only a real True replaces it (not "yes", 1 or null)',
+              all(b.install_menu(x)['ok'] is False for x in ('yes', 1, None, {})) and there() == was)
+        r = b.install_menu(True)
+        check('  after the player agreed it is the app\'s', r['ok'] and there() == ours
+              and r['state']['menu'].get('state') == 'same', r)
+    os.remove(os.path.join(lua, 'Scripts', 'menu.lua'))
+    m = b.get_state()['menu']
+    check('  menu.lua gone: incomplete, and Install puts it back', m.get('state') == 'incomplete'
+          and b.install_menu()['ok'] and there() == ours, m)
     check('  an existing variants.lua is kept', 'return { 1 }' in open(os.path.join(lua, 'Scripts', 'variants.lua')).read())
     touch(os.path.join(lua, 'live_log_previous.txt'), '10:00:00 #1 session start 2026-10-10 10:00:00\r\n'
           '10:00:05 #2 log: could not load /Game/Mods/Gone/T_Gone.T_Gone\r\n10:02:00 #3 key DEL\r\n')

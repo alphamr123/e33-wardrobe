@@ -36,7 +36,10 @@ Opens by itself the first time.
 - **UE4SS**: shows the installed version. If it's missing or too old, **Open UE4SS page** takes you
   to the right file.
 - **In-game menu**: **Install** (or **Update**) copies the menu into `ue4ss\Mods\E33Wardrobe`.
-  Your keys, settings, picks and favorites are kept.
+  Your keys, settings, picks and favorites are kept. Adding a mod also updates an older menu. A menu
+  that is newer than the one in the app, or a different build of the same version, stays as it is:
+  the app can't tell which of two builds is newer, so only **Replace...** here, which asks first, puts
+  the app's own over it.
 - **Mod library**: where your mods are kept, as downloaded. Default:
   `Sandfall\Content\Paks_ModLibrary` in the game folder. **Change...** picks another folder.
 

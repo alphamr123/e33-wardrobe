@@ -383,6 +383,22 @@ def main():
                          '--only', 'Red_P'])
     check('  unchanged files are not written again', os.stat(os.path.join(lua5, 'Scripts', 'menu.lua')).st_mtime == st)
 
+    # ---- a menu that isn't older than the tools' own stays as it is, byte for byte (25 Dec 2026: adding a
+    # mod with the 1.3.1 app put its menu over 1.4.0); variants.lua is written all the same
+    def menu_files(d):
+        return {f: open(os.path.join(d, 'Scripts', f), 'rb').read() for f in ('main.lua', 'menu.lua')}
+    for what, main_lua in (('newer', 'local VERSION = "99.0.0"\n'), ('another build of the same version', tmpl + '\n-- a fix\n')):
+        lua7 = os.path.join(tmp, 'lua7_' + what[:5])
+        os.makedirs(os.path.join(lua7, 'Scripts'))
+        open(os.path.join(lua7, 'Scripts', 'main.lua'), 'w').write(main_lua)
+        open(os.path.join(lua7, 'Scripts', 'menu.lua'), 'w').write('-- its menu.lua\n')
+        was = menu_files(lua7)
+        rc, log7 = run(reloc + ['--mod', lib, '--out', os.path.join(tmp, 'out5'), '--lua-dir', lua7, '--work', tmp,
+                                '--only', 'Red_P'])
+        check(f'adding a mod keeps an installed menu that is {what}, says so, and still lists the mod',
+              rc == 0 and menu_files(lua7) == was and 'Lua mod: kept the installed menu' in log7
+              and 'Red_P' in open(os.path.join(lua7, 'Scripts', 'variants.lua'), encoding='utf-8').read(), log7[-500:])
+
     # ---- --mod "<name>" finds the mod in the default library next to Paks (no saved config needed)
     game6 = os.path.join(tmp, 'game6', 'Content')
     paks6 = os.path.join(game6, 'Paks')

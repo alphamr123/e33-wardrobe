@@ -923,13 +923,17 @@
     } else {
       if (!mn.installed) h += statusLine('warn', 'Not installed');
       else if (mn.update) h += statusLine('warn', 'Update available');
+      else if (mn.state === 'incomplete') h += statusLine('warn', 'Installed, but a file is missing');
+      else if (mn.state === 'newer') h += statusLine('ok', 'Installed, newer than the one in this app');
+      else if (mn.state === 'other') h += statusLine('ok', 'Installed, another build than the one in this app');
       else h += statusLine('ok', 'Installed, up to date');
       h += kv([['Installed', mn.installed ? (withBuild(mn.version, mn.build) || 'Unknown version') : 'No'],
         ['In this app', withBuild(mn.bundled, mn.bundled_build) || '-']]);
+      if (menuKept(mn)) h += '<p class="para muted">Adding mods leaves it as it is.</p>';
       if (!mn.installed) h += '<p class="para muted">In game, load a save and press Delete to open it.</p>';
       if (u.ok === false || !u.installed) h += '<p class="para muted">It starts once UE4SS works.</p>';
-      const label = S.installing ? 'Installing...' : !mn.installed ? 'Install' : mn.update ? 'Update' : 'Reinstall';
-      h += `<div class="btnrow"><button class="btn${!mn.installed || mn.update ? ' default' : ''}" data-act="install-menu"${busy}>${label}</button>`
+      const label = S.installing ? 'Installing...' : !mn.installed ? 'Install' : mn.update ? 'Update' : menuKept(mn) ? 'Replace...' : 'Reinstall';
+      h += `<div class="btnrow"><button class="btn${!mn.installed || mn.update || mn.state === 'incomplete' ? ' default' : ''}" data-act="install-menu"${busy}>${label}</button>`
         + (mn.installed ? '<button class="btn" data-act="open-menu">Open folder</button>' : '') + '</div>';
     }
     $('#setup-menu').innerHTML = h;
@@ -2176,15 +2180,34 @@
     await refreshAll();
   }
 
+  /** The installed menu is newer than this app's, or another build of the same version: only asking replaces it. */
+  function menuKept(mn) { return !!mn.installed && (mn.state === 'newer' || mn.state === 'other'); }
+
   async function installMenu() {
     if (S.installing) return;
     const mn = obj(obj(S.state).menu);
+    const kept = menuKept(mn);
+    if (kept) {
+      const r = await dialog({
+        title: 'Replace the in-game menu',
+        icon: 'warn',
+        html: `<p>${mn.state === 'newer' ? 'The installed menu is newer than the one in this app.'
+          : 'The installed menu and the one in this app have the same version but are different builds. The app cannot tell which is newer.'}</p>`
+          + kv([['Installed', withBuild(mn.version, mn.build) || 'Unknown version'], ['In this app', withBuild(mn.bundled, mn.bundled_build) || '-']])
+          + '<p>Replace it with the one in this app? Your picks, settings and favorites are kept.</p>',
+        buttons: [{ label: 'Replace', value: 'ok' }, { label: 'Cancel', value: null, cancel: true, default: true }],
+      });
+      if (r.value !== 'ok') return;
+    }
     S.installing = true;
     renderSetup();
-    const res = await call('install_menu');
+    const res = await call('install_menu', kept);
     S.installing = false;
     if (res && res.state && typeof res.state === 'object') S.state = res.state;
-    if (!showError(res, 'In-game menu')) setMsg(mn.installed ? (mn.update ? 'In-game menu updated.' : 'In-game menu installed again.') : 'In-game menu installed.');
+    if (!showError(res, 'In-game menu')) {
+      setMsg(!mn.installed ? 'In-game menu installed.' : mn.update ? 'In-game menu updated.'
+        : kept ? "In-game menu replaced with this app's." : 'In-game menu installed again.');
+    }
     renderAll();
   }
 

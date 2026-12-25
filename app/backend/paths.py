@@ -294,32 +294,22 @@ def menu_dir(root, paks=None):
     return tools()['relocate'].default_lua_dir(paks)
 
 
-_LUA_VERSION = re.compile(r'^\s*local\s+VERSION\s*=\s*"([^"]+)"', re.M)
-
-
 def lua_version(main_lua):
-    try:
-        with open(main_lua, encoding='utf-8', errors='replace') as f:
-            m = _LUA_VERSION.search(f.read(20000))
-        return m.group(1) if m else None
-    except OSError:
-        return None
-
-
-def version_tuple(v):
-    return tuple(int(x) for x in re.findall(r'\d+', v or ''))
+    return tools()['common'].lua_version(main_lua)
 
 
 def menu_info(lua_dir):
-    """dict(installed, version, build, bundled, bundled_build, update) for the in-game menu (the UE4SS
-    Lua mod); build: the id its ready line and report.txt show (lua_build), installed and in this app."""
+    """dict(installed, version, build, bundled, bundled_build, update, state) for the in-game menu (the
+    UE4SS Lua mod); build: the id its ready line and report.txt show (lua_build), installed and in this
+    app; state: e33common.menu_state; update: the installed one is older."""
     main = os.path.join(lua_dir, 'Scripts', 'main.lua') if lua_dir else ''
     installed = bool(main) and os.path.isfile(main)
     version = lua_version(main) if installed else None
     bundled = lua_version(os.path.join(lua_template(), 'Scripts', 'main.lua'))
-    update = bool(installed and bundled and (version is None or version_tuple(bundled) > version_tuple(version)))
+    state = tools()['common'].menu_state(lua_template(), lua_dir) if installed else 'missing'
     return {'installed': installed, 'version': version, 'build': lua_build(os.path.dirname(main)) if installed else None,
-            'bundled': bundled, 'bundled_build': lua_build(os.path.join(lua_template(), 'Scripts')), 'update': update}
+            'bundled': bundled, 'bundled_build': lua_build(os.path.join(lua_template(), 'Scripts')),
+            'update': state == 'older', 'state': state}
 
 
 # ------------------------------------------------------------------------------ small helpers

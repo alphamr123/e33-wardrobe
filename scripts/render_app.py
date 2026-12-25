@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 INDEX = HERE.parent / 'app' / 'ui' / 'index.html'
 
 SCREENS = [
-    'setup_not_found', 'setup_ok', 'setup_ue4ss_old',
+    'setup_not_found', 'setup_ok', 'setup_ue4ss_old', 'setup_menu_newer', 'confirm_replace_menu',
     'mods_empty', 'mods_list', 'mods_details', 'mods_chic', 'tasks_running', 'confirm_remove',
     'mods_bulk', 'mods_expanded', 'mods_lune_color', 'ctx_details', 'ctx_modlist', 'image_viewer', 'confirm_bulk_remove',
     'gamelog_running', 'gamelog_idle', 'gamelog_filter', 'gamelog_last', 'gamelog_previous', 'drop_overlay', 'help',

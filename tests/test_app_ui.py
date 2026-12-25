@@ -105,6 +105,34 @@ def main():
                                                                                           'Scripts', 'main.lua')))
         shot(page, '2_setup_ok')
 
+        # a menu newer than the app's: Setup says so, and only "Replace" in the question writes over it
+        main_lua = os.path.join(ue4ss, 'Mods', 'E33Wardrobe', 'Scripts', 'main.lua')
+        ours = open(main_lua, 'rb').read()
+        newer = b'local VERSION = "99.0.0"\n'
+        with open(main_lua, 'wb') as f:
+            f.write(newer)
+        page.reload()
+        page.wait_for_timeout(1500)
+        page.locator('.tab[data-tab="setup"]').click()
+        page.wait_for_selector('#setup-menu >> text=99.0.0', timeout=15000)
+        text = page.inner_text('#setup-menu')
+        check('a newer menu than the app has: Setup says so and offers no update', 'newer than the one in this app' in text
+              and '99.0.0' in text and 'Replace...' in text and 'Update' not in text, text)
+        page.locator('#setup-menu [data-act="install-menu"]').click()
+        page.wait_for_selector('.dlg-buttons', timeout=15000)
+        shot(page, '2b_replace_menu')
+        page.keyboard.press('Enter')                    # the default button is Cancel
+        page.wait_for_timeout(1500)
+        check('  Enter in the question keeps it', open(main_lua, 'rb').read() == newer
+              and page.locator('.dlg-buttons').count() == 0)
+        page.locator('#setup-menu [data-act="install-menu"]').click()
+        page.locator('.dlg-buttons .btn', has_text='Replace').click()
+        t0 = time.time()
+        while 'up to date' not in page.inner_text('#setup-menu') and time.time() - t0 < 15:
+            page.wait_for_timeout(200)
+        text = page.inner_text('#setup-menu')
+        check("  Replace puts the app's in", open(main_lua, 'rb').read() == ours and 'up to date' in text, text)
+
         page.locator('.tab[data-tab="mods"]').click()
         page.evaluate('(paths) => window.e33.devDrop(paths)', archives)
         t0 = time.time()
@@ -127,7 +155,9 @@ def main():
         text = page.inner_text('body')
         check('  and on screen', mods and mods[0]['name'] in text, text[:500])
         page.locator('text=' + mods[0]['name']).first.click()
-        page.wait_for_timeout(1000)
+        t0 = time.time()
+        while 'Menu rows' not in page.inner_text('body') and time.time() - t0 < 15:     # a busy PC takes a while
+            page.wait_for_timeout(200)
         text = page.inner_text('body')
         check('  its details show menu rows and options', 'Menu rows' in text, text[:800])
         shot(page, '4_details')

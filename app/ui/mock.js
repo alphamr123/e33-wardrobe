@@ -339,7 +339,7 @@
     version: '1.2.0', build: '3a692840e3ee', first_run: false,
     game: { found: true, root: ROOT, paks: ROOT + '\\Sandfall\\Content\\Paks', store: 'Steam', source: 'detected' },
     ue4ss: { installed: true, version: '3.0.1-1125-g527a483b', ok: true, problem: null },
-    menu: { installed: true, version: '1.2.0', build: '0d1dfcd5a7c7', bundled: '1.2.0', bundled_build: '0d1dfcd5a7c7', update: false },
+    menu: { installed: true, version: '1.2.0', build: '0d1dfcd5a7c7', bundled: '1.2.0', bundled_build: '0d1dfcd5a7c7', update: false, state: 'same' },
     library: LIB, game_running: false, tools: { retoc: true, formats: ['zip', '7z', 'rar'] },
   });
 
@@ -574,9 +574,11 @@
       if (action === 'finish') { M.culprit = { active: false }; return { ok: true, active: false }; }
       return Object.assign({ ok: true }, c);
     },
-    install_menu: () => {
+    install_menu: replace => {
       if (!M.state.game.found) return { ok: false, error: 'Set the game folder first.', state: M.state };
-      M.state.menu = { installed: true, version: M.state.menu.bundled, bundled: M.state.menu.bundled, update: false };
+      const was = M.state.menu, b = was.bundled, id = was.bundled_build;
+      if ((was.state === 'newer' || was.state === 'other') && replace !== true) return { ok: false, kept: true, error: 'It was left as it is.', state: M.state };
+      M.state.menu = { installed: true, version: b, build: id, bundled: b, bundled_build: id, update: false, state: 'same' };
       M.changed++;
       return { ok: true, state: M.state };
     },
@@ -738,7 +740,7 @@
         first_run: true,
         game: { found: false, root: null, paks: null, store: null, source: null },
         ue4ss: { installed: false, version: null, ok: false, problem: null },
-        menu: { installed: false, version: null, build: null, bundled: '1.2.0', bundled_build: '0d1dfcd5a7c7', update: false },
+        menu: { installed: false, version: null, build: null, bundled: '1.2.0', bundled_build: '0d1dfcd5a7c7', update: false, state: 'missing' },
         library: null,
       });
       M.mods = [];
@@ -748,8 +750,16 @@
     setup_ue4ss_old: () => {
       M.state.ue4ss = { installed: true, version: '3.0.1-394-g437a8ff', ok: false,
         problem: "UE4SS is too old for the in-game menu. Get 'UE4SS - Experimental (Newer)'." };
-      M.state.menu = { installed: true, version: '1.1.0', build: '5b1e0c9a7d42', bundled: '1.2.0', bundled_build: '0d1dfcd5a7c7', update: true };
+      M.state.menu = { installed: true, version: '1.1.0', build: '5b1e0c9a7d42', bundled: '1.2.0', bundled_build: '0d1dfcd5a7c7', update: true, state: 'older' };
       return ui => ui.selectTab('setup');
+    },
+    setup_menu_newer: () => {
+      M.state.menu = { installed: true, version: '1.3.0', build: '5b1e0c9a7d42', bundled: '1.2.0', bundled_build: '0d1dfcd5a7c7', update: false, state: 'newer' };
+      return ui => ui.selectTab('setup');
+    },
+    confirm_replace_menu: () => {
+      M.state.menu = { installed: true, version: '1.2.0', build: '5b1e0c9a7d42', bundled: '1.2.0', bundled_build: '0d1dfcd5a7c7', update: false, state: 'other' };
+      return async ui => { ui.selectTab('setup'); await wait(120); document.querySelector('[data-act="install-menu"]').click(); };
     },
     mods_list: () => ui => ui.selectTab('mods'),
     mods_empty: () => { M.mods = []; return ui => ui.selectTab('mods'); },

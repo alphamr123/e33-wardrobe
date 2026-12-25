@@ -37,7 +37,7 @@ returns bigger ones (up to 2048 px). Game paths of files are package paths (`/Ga
 | `reinstall_mods(mod_ids)` | `reinstall_mod` for each (one job per mod). `{ok, jobs:[id], errors:[{id, error}]}`; `ok` false only when none was queued. |
 | `remove_mods(mod_ids, delete_files)` | `remove_mod` for each. Same answer as `reinstall_mods`. |
 | `texture_preview(mod_id, ref, max_px)` | A bigger picture of one texture, for the image viewer. `ref`: an `Image.ref` from `ModDetails`. `max_px` 64..2048 (default 1024): the largest mip that fits is decoded. `Preview`. Reads the option's prepared pak with retoc and decodes in Python: under a second for small textures, several seconds for 2048 px BC7, up to a minute when a 4K texture has no smaller mips. Cached in `%APPDATA%\E33Wardrobe\previews`. When the texture can't be read, the saved swatch with `source:"swatch"` and a `note` saying why, or `{ok:false, error}` without one. |
-| `install_menu()` | Installs/updates the in-game menu (UE4SS mod). `{ok, error?, state}` |
+| `install_menu(replace)` | Installs/updates the in-game menu (UE4SS mod). `{ok, error?, state}`. When `menu.state` is `"newer"` or `"other"` nothing is written and the answer is `{ok:false, kept:true, error, state}`, unless `replace` is `true` (default `false`): the page asks the player first. Adding or reinstalling a mod never replaces such a menu. |
 | `open_path(what)` | Opens Explorer. `what`: `"game"`, `"library"`, `"mods"` (Paks\~mods\_E33Wardrobe), `"menu"` (ue4ss\Mods\E33Wardrobe), `"report"` (report.txt), `"crashes"`, or a mod id (its library folder). `{ok, error?}` |
 | `open_url(name)` | `name`: `"ue4ss"` (Nexus mod 630), `"nexus"` (mod 938), `"github"`, `"guide"`. `{ok}` |
 | `monitor()` | `Monitor` |
@@ -84,7 +84,9 @@ returns bigger ones (up to 2048 px). Game paths of files are package paths (`/Ga
     "problem": null | "UE4SS is too old for the in-game menu. Get 'UE4SS - Experimental (Newer)'."
   },
   "menu": { "installed": true, "version": "1.1.0" | null, "build": "0d1dfcd5a7c7" | null,   // the ready line's id
-            "bundled": "1.2.0", "bundled_build": "0d1dfcd5a7c7" | null, "update": false },
+            "bundled": "1.2.0", "bundled_build": "0d1dfcd5a7c7" | null, "update": false,
+            "state": "missing" | "incomplete" | "same" | "older" | "newer" | "other" },   // the installed menu against the
+                                                 // bundled one; other: same version, another build. update: state is older
   "library": "C:\\...\\Sandfall\\Content\\Paks_ModLibrary",
   "game_running": false,
   "tools": { "retoc": true, "formats": ["zip", "7z", "rar"] }
