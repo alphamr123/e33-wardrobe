@@ -169,8 +169,9 @@ What the mod reads is limited to what is safe to read:
 - Nothing is read from an object whose class is still loading or being removed. The live log
   says so once per class ("skipped reading ... its class is ..."), and the object is looked at
   again later.
-- After a map load, new characters are left to one pass 3 s later, or 6 s when the map loaded
-  within 30 s of the previous one.
+- After a map load, a pass runs as soon as the game has dressed the walking character and no burst of
+  new actors is going on (about 0.6 s of calm). A second one follows 3 s after the load, or 6 s when
+  the map loaded within 30 s of the previous one, for what was still loading.
 
 ## Which actors, which character
 

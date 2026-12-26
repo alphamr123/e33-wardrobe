@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '1.4.0'
+VERSION = '1.4.1'
 # VERSION changes only at a release; fix builds between releases keep it. The code fingerprint tells
 # them apart: a short hash of the tools' sources, printed in the relocator's header and --version.
 FINGERPRINT_FILES = ('e33_relocate.py', 'e33legacy.py', 'e33utoc.py', 'e33common.py', 'e33fixes.py',

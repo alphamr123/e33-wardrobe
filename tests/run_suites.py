@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 LUA = ['test_lua_mock', 'test_lua_mock_real', 'test_lua_switching', 'test_lua_coverage',
        'test_lua_dispatch', 'test_lua_menu', 'test_lua_outfit_whole', 'test_lua_clean', 'test_lua_redesign',
-       'test_lua_game_list', 'test_lua_scenes', 'test_lua_selftest', 'test_lua_stale_read']
+       'test_lua_game_list', 'test_lua_scenes', 'test_lua_selftest', 'test_lua_stale_read', 'test_lua_map_wait']
 PLAIN = ['test_mixer', 'test_relocate_units', 'test_app_monitor', 'test_app_backend', 'test_docs_index',
          'test_collect_crash']
 DATA = {

@@ -22,7 +22,7 @@ Nothing is queued to the game thread from another thread (see "threading" below)
 ]]
 
 local MOD = "E33Wardrobe"
-local VERSION = "1.4.0"                         -- the same as tools/e33common.py VERSION
+local VERSION = "1.4.1"                         -- the same as tools/e33common.py VERSION
 local KEYS = {
     menu = { "DEL", {} },
     menuUp = { "UP_ARROW", { "CONTROL" } }, menuDown = { "DOWN_ARROW", { "CONTROL" } },
@@ -5194,6 +5194,13 @@ SPAWN.linked = function(c, b, f, names)         -- in the loop, a tick after the
                 for _, a in ipairs({ b, f }) do if alive(a) then Clean.actor(a, Clean.newStats()) end end
             end
             if SETTINGS.auto_apply and anyActive() then onSkinActor(b, true) end
+        end
+        -- The game has dressed the walking character, so the new map is up: a pass now (once it is calm,
+        -- applyIfDue), not only at the end of the map's fixed wait. PC, 26 Dec: that was 4-9 s after the
+        -- game ran again, in the game's own outfits. The timed pass still comes, for what is still loading.
+        if loopTicks < SPAWN.quietUntil and SETTINGS.auto_apply and anyActive()
+           and tostring(leafName(owner)):find("^BP_jRPG_Character") then
+            applyAll("character dressed on a new map")
         end
     end
     live("component hook: %s <- %s, %s (%s)", owner and tostring(leafName(owner)) or "no owner", nm(b), nm(f),

@@ -266,7 +266,10 @@ def main():
         page.wait_for_timeout(100)
         shot(page, '7c_edit_rows')
         page.locator('.dlg-buttons .btn', has_text='OK').click()
-        page.wait_for_timeout(1000)
+        t0 = time.time()                        # a busy machine needs more than a second for the save
+        while time.time() - t0 < 15 and 'Test row' not in page.inner_text('#details-body'):
+            page.wait_for_timeout(200)
+        page.wait_for_timeout(500)
         menu = open(os.path.join(lua_dir, 'Scripts', 'variants.lua'), encoding='utf-8').read()
         check('Edit rows: a renamed row is saved in fixes.json and reaches variants.lua',
               '"Test row"' in menu and os.path.isfile(os.path.join(lua_dir, 'fixes.json'))

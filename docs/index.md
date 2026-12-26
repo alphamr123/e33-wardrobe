@@ -119,6 +119,7 @@ Written by `scripts/gen_index.py` from the code. Do not edit by hand: run `pytho
 | `tests/test_lua_coverage.py` | Which actors get swapped, for which character, and which pick wins (needs lupa) |
 | `tests/test_lua_dispatch.py` | Threading model (needs lupa): after start-up nothing is queued to the game thread from anywhere |
 | `tests/test_lua_game_list.py` | The game's own outfits and characters against main.lua's "whose body is this?" rules (needs lupa) |
+| `tests/test_lua_map_wait.py` | After a loading screen: how long until the walking character wears the mod outfit |
 | `tests/test_lua_menu.py` | In-game menu (Scripts/menu.lua) against a mock UE4SS + UMG (needs lupa) |
 | `tests/test_lua_mock.py` | Run E33Wardrobe/Scripts/main.lua against a mock UE4SS API (needs: pip install lupa) |
 | `tests/test_lua_mock_real.py` | Stricter variant of test_lua_mock.py: the mock follows RE-UE4SS source behaviour |

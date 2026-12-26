@@ -112,6 +112,7 @@ crowded rows, cut text and highlights, not for exact pixels.
   - `test_lua_scenes.py`: recorded maps of the real game (`game_scenes.txt`, names only): everybody in
     them, dressed, counted and undressed. Give it a `scenes.txt` from the game to play that instead.
   - `test_lua_selftest.py`: the in-game self-test, on the recorded camp.
+  - `test_lua_map_wait.py`: how soon after a map load the walking character is dressed.
   - `test_lua_stale_read.py`: reads that a leftover entry in UE4SS's property cache could break are skipped, and the character is still dressed.
   - `test_lua_outfit_whole.py`: outfit mods applying as a whole, Auto Wear, barefoot variants,
     empty textures and empty material slots on worn meshes, Fix look.
