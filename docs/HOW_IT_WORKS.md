@@ -172,6 +172,8 @@ What the mod reads is limited to what is safe to read:
 - After a map load, a pass runs as soon as the game has dressed the walking character and no burst of
   new actors is going on (about 0.6 s of calm). A second one follows 3 s after the load, or 6 s when
   the map loaded within 30 s of the previous one, for what was still loading.
+- A new outfit actor is left alone for about 1 s after it appears. The walking character's is looked at
+  as soon as the game says it has dressed it, unless the game is busy, and once more after that second.
 
 ## Which actors, which character
 

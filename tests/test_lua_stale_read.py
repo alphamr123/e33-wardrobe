@@ -269,7 +269,8 @@ def unsure(check):
     # another walking character stands where the linked one was: its body is not this outfit's
     G, shown, mod, L = lune(f'''S = outfit(NEW, {{}})
                                 local real = SPAWN_T.linked
-                                SPAWN_T.linked = function(...) real(...) WALKER._path = "/Game/Map.PersistentLevel.BP_jRPG_Character_World_C_1" end
+                                SPAWN_T.linked = function(...) real(...) WALKER._path = "/Game/Map.PersistentLevel.BP_jRPG_Character_World_C_1"
+                                  A._mesh = mesh_("{CHIC}") end      -- the other one's body, in the game's outfit
                                 A = part(WALKER, nil, "{CHIC}")
                                 dress(S)''')
     check('the character it was linked to is another object by now: nothing of it is touched',

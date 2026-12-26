@@ -133,7 +133,10 @@ In-game menu, crash safety:
 
 In-game menu:
 - After a loading screen the mod outfits go on as soon as the game has dressed the walking character and
-  things are calm, no longer 3 or 6 seconds (measured: 4-9) later. Tested in the mock only.
+  things are calm, no longer 3 or 6 seconds later. In game on 26 Dec: 1-4 s after the game ran again
+  (before: 4-9).
+- A party member who takes the lead no longer stands there in the game's own outfit for a second first.
+  Tested in the mock only.
 - Fixed a crash at the start of a battle (10 Nov on an October build, 24 Dec on this one; both
   dumps show the same call). To fill an empty skin slot of a worn mod outfit, the menu asked UE4SS for
   the game's own version of that mesh. When it wasn't in memory, UE4SS walked every object of the

@@ -1,8 +1,10 @@
-"""After a loading screen: how long until the walking character wears the mod outfit.
+"""After a loading screen and after a party change: how long until the walking character wears the mod outfit.
 
 The pass after a map load waits 3 s, or 6 s for a map right after another one, plus a calm moment. In the game that
 was 4-9 s after it ran again (logs of 26 Dec). The game says itself when it has dressed the walking character
 (OnSkinAssignCompleted), so a pass comes then, once it is calm. The timed one still follows, for what was still loading.
+After a party change the new leader stood there in the game's outfit for the second the mod leaves a new skin alone;
+the same signal lets it dress her at once.
 Runs on the test world of test_lua_stale_read.py.  Usage:  python tests/test_lua_map_wait.py
 """
 import os
@@ -18,12 +20,14 @@ WORLD = '''
   function map(name) for i = #ACTORS, 1, -1 do ACTORS[i] = nil end COMPS = {}
     MAPLOADED({ get = function() return new("World", "/Game/L." .. name) end }) end
   -- the game dresses the walking character: only the skin component's own hook says so
-  function link(skin)
+  function link(skin, face)
     local sc = new("BP_CharacterSkinComponent_C", WALKER._path .. ".BP_CharacterSkinComponent")
     local w = WALKER sc._f.GetOwner = function() return w end
     local o = IN_GT IN_GT = true
     BEGINPLAY({ get = function() return skin end })
-    SPAWN_T.compHook({ get = function() return sc end }, { get = function() return skin end }, nil) IN_GT = o
+    if face then BEGINPLAY({ get = function() return face end }) end
+    SPAWN_T.compHook({ get = function() return sc end }, { get = function() return skin end },
+                     face and { get = function() return face end } or nil) IN_GT = o
   end
   -- loop ticks until the body shows that mesh (-1: not within max); each tick calls also()
   function wait(c, mesh, max, also)
@@ -113,6 +117,54 @@ def main():
     L.execute('link(S) tickGT(200)')
     check('a party change later on: no full pass, only the new outfit is looked at', len(passes(mod)) == n0
           and shown(L.globals().B) == MOD, (passes(mod)[n0:], shown(L.globals().B)))
+    check('  and the menu\'s state follows: the re-check says what was put on', len(passes(mod, 're-check after spawn: 1 change')) == 1,
+          passes(mod, 're-check'))
+    L.execute('link(S) tickGT(200)')
+    check('  once: she comes forward again, still dressed, and nothing is told', len(passes(mod, 're-check after spawn')) == 1,
+          passes(mod, 're-check'))
+    end(mod)
+
+    G, W, shown, mod, L = world()
+    lune(L)
+    n = L.eval(f'(function() link(S) return wait(B, "{MOD}", 200) end)()')
+    check('a party change: the new leader is dressed in the next ticks (3 at most), not a second later', 0 < n <= 3, n)
+    L.execute('tickGT(200)')
+    L.eval('function(m) B._mesh = m end')(L.eval('mesh_')(sr.CHIC))         # shown again from the game's pool, undressed
+    n = L.eval(f'(function() link(S) return wait(B, "{MOD}", 200) end)()')
+    check('  the same for an outfit the game kept and shows again', 0 < n <= 3, n)
+    end(mod)
+
+    G, W, shown, mod, L = world()
+    lune(L)
+    n = L.eval(f'(function() TRACE_T.bp = 9 tickGT(1) link(S) return wait(B, "{MOD}", 200, function(i) if i <= 30 then TRACE_T.bp = 9 end end) end)()')
+    check('a party change while the game is setting things up: left alone until it is calm', 38 <= n <= 60, n)
+    end(mod)
+
+    G, W, shown, mod, L = world()
+    lune(L)
+    n = L.eval(f'''(function() link(S) LOAD = true
+      B._mesh._f.HasAnyInternalFlags = function(_, m) return LOAD and (m & 0x8000000) ~= 0 end
+      return wait(B, "{MOD}", 200, function(i) if i == 10 then LOAD = false end end) end)()''')
+    check('  her mesh still loading at that moment: the look a second later gets it', 10 <= n <= 30, n)
+    end(mod)
+
+    G, W, shown, mod, L = world()
+    lune(L)
+    L.execute('WALKER._path = WALKER._path:gsub("BP_jRPG_Character_World", "BP_Lune_Battle") link(S) tickGT(5)')
+    check('another character than the walking one (battle, menus): not at once, as before', shown(L.globals().B) == sr.CHIC, shown(L.globals().B))
+    end(mod)
+
+    # her hair is the face actor's part
+    G, W, shown, mod, L = sr.game(sr.one('Hair', 'Lune', sr.H + 'Lune/SK_Hair', '/Game/ZWHAIR/SK_Hair'))
+    L.execute(WORLD)
+    L.execute('map("Level_One") tickGT(1000) mesh_("/Game/ZWHAIR/SK_Hair")')
+    sr.pick(G, W, 'Hair/Main', 1, False)
+    lune(L)
+    L.execute(f'''HAIR = part(WALKER, "Haircut_SkeletalMesh", "{sr.H}Lune/SK_Hair")
+      F = outfit(loadclass("{sr.H}Lune/Customization/Face/BP_CharacterFace_Lune_Ponytail", 990750, "BP_CharacterFaceBase_C", {sr.FACE}), {{ Haircut_SkeletalMesh = HAIR }})
+      link(S, F) tickGT(3)''')
+    got = shown(L.globals().HAIR), shown(L.globals().B)
+    check('  a hair mod goes on at once too', got == ('/Game/ZWHAIR/SK_Hair', MOD), got)
     end(mod)
 
     G, W, shown, mod, L = world(wear=False)

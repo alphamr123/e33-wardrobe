@@ -4916,7 +4916,8 @@ end
 -- they appear, and again 2 s later for anything the game set up afterwards (battle skins are
 -- assigned asynchronously). Never on the tick they appear: both freezes on PC happened in the
 -- mod's first look at a skin the game had just spawned, during heavy loading (a map change, a
--- cutscene starting). For 3 s after a map loads new skins are left to the map-load pass.
+-- cutscene starting). For 3 s after a map loads new skins are left to the map-load pass. The walking
+-- character's are also looked at when the game says it has dressed it (SPAWN.linked).
 -- Actors are kept by reference with their full name: a destroyed actor's address can be reused
 -- by a new object, and that one must not be touched (PC: "change None [Maelle].Body" a second
 -- after a battle ended). Skin actors of no party character (e.g. BP_Cine_Esquie) are left alone
@@ -5038,7 +5039,8 @@ local function recheckPending(round, waitedSince)
     local todo = SPAWN.again[round] or {}
     SPAWN.again[round] = {}
     SPAWN.queued[round] = false
-    local before = passChanges
+    local before = passChanges - (round == 1 and SPAWN.atOnce or 0)      -- with what the hook put on at once
+    if round == 1 then SPAWN.atOnce = 0 end
     if next(todo) then TRACE.bodiesOld = true end       -- new characters: the last count is out of date
     local keep = {}
     -- about 8 ms of looks per frame; the rest in the next frames (PC: the four party-menu
@@ -5198,9 +5200,23 @@ SPAWN.linked = function(c, b, f, names)         -- in the loop, a tick after the
         -- The game has dressed the walking character, so the new map is up: a pass now (once it is calm,
         -- applyIfDue), not only at the end of the map's fixed wait. PC, 26 Dec: that was 4-9 s after the
         -- game ran again, in the game's own outfits. The timed pass still comes, for what is still loading.
-        if loopTicks < SPAWN.quietUntil and SETTINGS.auto_apply and anyActive()
-           and tostring(leafName(owner)):find("^BP_jRPG_Character") then
-            applyAll("character dressed on a new map")
+        if SETTINGS.auto_apply and anyActive() and tostring(leafName(owner)):find("^BP_jRPG_Character") then
+            if loopTicks < SPAWN.quietUntil then applyAll("character dressed on a new map") end
+            -- ... and the outfit of a new party leader is put on now, not a second later (user, 26 Dec: she
+            -- came forward in the game's outfit first). The second is for skins still being set up; this
+            -- one is finished. Not while the game is busy; the look a second later still comes.
+            if not TRACE.busy() then
+                local before = passChanges
+                TRACE.bodiesOld = true
+                for _, a in ipairs({ b, f }) do
+                    if alive(a) and SPAWN.worth(a) then
+                        GT_STATE = "new leader " .. tostring(leafName(a))
+                        local okA, err = TRACE.timed(leafName(a) or "?", applyToActor, a)
+                        if not okA then log("apply failed: %s", tostring(err)) end
+                    end
+                end
+                SPAWN.atOnce = (SPAWN.atOnce or 0) + passChanges - before    -- told by the re-check
+            end
         end
     end
     live("component hook: %s <- %s, %s (%s)", owner and tostring(leafName(owner)) or "no owner", nm(b), nm(f),
